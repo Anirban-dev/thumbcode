@@ -128,6 +128,8 @@ Big buttons, grouped like this:
 - **Tools:** Settings, Keyboard Shortcuts, Profiles, Theme, Run Task, Reload
 - **Thumbcode:** show/hide the key bar, Mobile Settings, Show Keyboard, Editor Zoom (on/off), Import…, Updates…
 
+Most items close the menu. Those you tap repeatedly or toggle while watching the result keep it open: **Zoom In**, **Zoom Out**, **Reset Zoom** (a note shows the size, e.g. *Editor text 120%*), **Word Wrap**, **Key Bar** and **Editor Zoom**.
+
 If you hide the key bar, a round ☰ button stays in the corner so you can bring it back.
 
 ## DevTools for forwarded websites
@@ -147,7 +149,7 @@ Pinch the editor with two fingers to make its text bigger or smaller. Only the e
 - **Touchpad:** pinch over the editor.
 - **Mouse:** Ctrl + scroll wheel over the editor, one step per notch. Plain scrolling still scrolls.
 
-Each step is 10% of the font size, for all open editors. To go back to the normal size, use ☰ → **Reset Zoom** or press Ctrl+Alt+Shift+0. ☰ → **Zoom In** / **Zoom Out** work too.
+Each step is 10% of the font size, for all open editors. The size is remembered in this browser and comes back when you reload or reopen Thumbcode. To go back to the normal size, use ☰ → **Reset Zoom** or press Ctrl+Alt+Shift+0. ☰ → **Zoom In** / **Zoom Out** work too.
 
 Don't want it? Turn it off with ☰ → **Editor Zoom** (it toggles), or untick *Zoom the editor* in Mobile Settings. The setting is per device.
 

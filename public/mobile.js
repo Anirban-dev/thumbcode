@@ -131,6 +131,7 @@
     keyHeight: 32,
     haptics: true,
     editorZoom: true, // pinch / Ctrl + wheel on the editor zooms its text
+    zoomLevel: 0, // the editor's text zoom (steps of 10%), restored on load
     gestures: true,
     repeat: true,
   };
@@ -1206,6 +1207,45 @@
     for (let i = 0; i < Math.abs(n); i++) wbCombo(n > 0 ? 'ctrl+alt+shift+9' : 'ctrl+alt+shift+8');
   }
   const zoomReset = () => wbCombo('ctrl+alt+shift+0');
+  const zoomPercent = () => 100 + 10 * cfg.zoomLevel; // VS Code: size × (1 + level × 0.1)
+
+  // The zoom level is remembered in this browser and comes back on the next
+  // load (VS Code itself forgets it). Every zoom, however it's made (pinch,
+  // Ctrl + wheel, ☰ menu, the keys themselves), is one of the three keys
+  // below, so counting them keeps the level exact. VS Code keeps it within
+  // -5…20 steps, and so does this.
+  let zoomRestoring = false;
+  window.addEventListener('keydown', (e) => {
+    if (zoomRestoring || !e.ctrlKey || !e.altKey || !e.shiftKey || e.metaKey) return;
+    const d = { Digit9: 1, Digit8: -1, Digit0: 0 }[e.code];
+    if (d === undefined) return;
+    const level = d === 0 ? 0 : Math.min(20, Math.max(-5, cfg.zoomLevel + d));
+    if (level !== cfg.zoomLevel) { cfg.zoomLevel = level; save(); }
+  }, true);
+  // On load: once an editor is showing and the zoom keys work (the built-in
+  // Thumbcode extension binds them a moment after start), go back to normal
+  // and step to the saved level. Checked on the editor's font size; retried
+  // until it takes.
+  function restoreZoom() {
+    if (!cfg.zoomLevel) return;
+    let tries = 0;
+    const attempt = () => {
+      const lines = editorLines();
+      if (!lines) { if (++tries < 120) setTimeout(attempt, 500); return; }
+      const want = cfg.zoomLevel;
+      zoomRestoring = true;
+      zoomReset();
+      const base = editorFontPx(lines);
+      zoomSteps(want);
+      zoomRestoring = false;
+      setTimeout(() => {
+        const now = editorFontPx(editorLines());
+        trace('zoom restore', want, 'font', base, '->', now);
+        if (base && now && Math.abs(now - base) < 0.5 && ++tries < 120) setTimeout(attempt, 1000);
+      }, 300);
+    };
+    attempt();
+  }
 
   function setupEditorZoom() {
     // Touch pinch. Its moves are stopped before Thumbcode sees them (it would
@@ -1284,6 +1324,11 @@
   /* ================================================================ */
 
   const p = (title, submit = true) => () => runPalette(title, submit);
+  // Items you adjust step by step or toggle while watching the result keep
+  // the menu open (zoom, word wrap, key bar, editor zoom switch). Everything
+  // else opens something or moves you somewhere, and closes it.
+  const STAY = { stay: true };
+  const zoomToast = () => toast(`Editor text ${zoomPercent()}%`);
   const c = (k) => () => combo(k);
   const MENU = [
     ['Go', [
@@ -1306,7 +1351,7 @@
       ['Quick Fix', '✦', c('mod+.')],
       ['Definition', 'F12', () => sendKey({ key: 'F12' })],
       ['References', '⇶', c('shift+F12')],
-      ['Word Wrap', '↩', c('alt+z')],
+      ['Word Wrap', '↩', c('alt+z'), STAY],
     ]],
     ['View', [
       ['Sidebar', '▤', () => (isPhone() ? toggleDrawer() : wbCombo('mod+b'))],
@@ -1317,9 +1362,9 @@
       ['Split Editor', '◫', c('mod+\\')],
       ['Close Editor', '✕', p('View: Close Editor')],
       ['Zen Mode', '◎', p('View: Toggle Zen Mode')],
-      ['Zoom In', 'A+', () => zoomSteps(1)],
-      ['Zoom Out', 'A−', () => zoomSteps(-1)],
-      ['Reset Zoom', 'A', zoomReset],
+      ['Zoom In', 'A+', () => { zoomSteps(1); zoomToast(); }, STAY],
+      ['Zoom Out', 'A−', () => { zoomSteps(-1); zoomToast(); }, STAY],
+      ['Reset Zoom', 'A', () => { zoomReset(); zoomToast(); }, STAY],
       ['Fullscreen', '⛶', fullscreen],
     ]],
     ['Tools', [
@@ -1332,10 +1377,10 @@
       ['Reload', '⟳', () => location.reload()],
     ]],
     ['Thumbcode', [
-      ['Key Bar', '⌨', () => { cfg.barMode = cfg.barMode === 'off' ? (IS_TOUCH ? 'keyboard' : 'always') : 'off'; save(); update(); toast(cfg.barMode === 'off' ? 'Key bar off' : 'Key bar on'); }],
+      ['Key Bar', '⌨', () => { cfg.barMode = cfg.barMode === 'off' ? (IS_TOUCH ? 'keyboard' : 'always') : 'off'; save(); update(); toast(cfg.barMode === 'off' ? 'Key bar off' : 'Key bar on'); }, STAY],
       ['Mobile Settings', '⚙', () => openSettings()],
       ['Show Keyboard', '⌨', toggleKeyboard],
-      ['Editor Zoom', '⇲', toggleEditorZoom],
+      ['Editor Zoom', '⇲', toggleEditorZoom, STAY],
       ['Import…', '⇩', () => openImport()],
       ['Updates…', '⟳', () => openSettings('updates')],
     ]],
@@ -1357,11 +1402,12 @@
     for (const [section, items] of MENU) {
       sheet.append(h('div', { class: 'pk-section' }, section));
       const grid = h('div', { class: 'pk-grid' });
-      for (const [label, icon, fn] of items) {
+      for (const [label, icon, fn, opts] of items) {
         if (label === 'Split Editor' && isPhone()) continue; // one editor at a time on phones
+        const stay = !!(opts && opts.stay);
         grid.append(keepFocus(h('div', {
-          class: 'pk-item', role: 'button',
-          onclick: () => { closeSheet(); buzz(); setTimeout(fn, 30); },
+          class: 'pk-item' + (stay ? ' pk-stay' : ''), role: 'button',
+          onclick: stay ? () => { buzz(); fn(); } : () => { closeSheet(); buzz(); setTimeout(fn, 30); },
         }, h('span', { class: 'pk-icon' }, icon), h('span', { class: 'pk-label' }, label))));
       }
       sheet.append(grid);
@@ -2125,6 +2171,7 @@
     setupNotificationSwipe();
     setupKbLock();
     setupEditorZoom();
+    restoreZoom();
     setupWebviewWorker();
     setupPopupClose();
     setupLocalhostLinks();
