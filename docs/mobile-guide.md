@@ -132,12 +132,12 @@ If you hide the key bar, a round ☰ button stays in the corner so you can bring
 
 ## DevTools for forwarded websites
 
-Phone browsers have no DevTools. Websites you run and forward through Thumbcode (a dev server on port 3000, for example) get a small 🐞 button on phones and tablets. Drag it anywhere; it remembers the spot. Tap it to open [Eruda](https://github.com/liriliri/eruda): a console, element inspector, network log, storage viewer and sources, made for touch. Its own gear button then takes the 🐞's place to show or hide the panel.
+Phone browsers have no DevTools. Websites you run and forward through Thumbcode (a dev server on port 3000, for example) get a small 🐞 button (on a PC too). Drag it anywhere; it remembers the spot. Tap it to open [Eruda](https://github.com/liriliri/eruda): a console, element inspector, network log, storage viewer and sources, made for touch. Its own gear button then takes the 🐞's place to show or hide the panel.
 
 - Console messages and errors from the moment the page loaded are kept, so they show up even if you open DevTools later.
 - Eruda itself (about 500 KB) only downloads when you tap the button.
 - Don't want it on a website? DevTools' **Thumbcode** tab → *Hide the DevTools button on this website*. Bring it back by opening `<website>/__thumbcode_devtools/on`.
-- The editor never gets any of it, and neither do PCs (they have real DevTools).
+- The editor never gets any of it. A page shown inside a frame (a preview in the editor, for example) gets it too; a website's own inner frames don't get a second one.
 
 To add the button, Thumbcode puts one script tag in the website's HTML pages; nothing else changes. Those pages arrive in one piece, not streamed.
 

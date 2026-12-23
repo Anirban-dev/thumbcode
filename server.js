@@ -747,9 +747,9 @@ function forwardHeaders(req, target) {
   return headers;
 }
 
-/* DevTools for forwarded websites on phones (no browser DevTools there).
-   Their HTML pages get one small script (public/devtools-loader.js): on a
-   touch screen it shows a draggable 🐞 button that loads Eruda (a console,
+/* DevTools for forwarded websites (phones have no browser DevTools).
+   Their HTML pages get one small script (public/devtools-loader.js): it
+   shows a draggable 🐞 button that loads Eruda (a console,
    element inspector and network viewer inside the page) when tapped. "Hide
    on this website" sets a cookie on that website's address; then its pages
    pass through untouched (…/__thumbcode_devtools/on shows it again). The

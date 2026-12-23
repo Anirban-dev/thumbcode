@@ -102,7 +102,7 @@ With a proxy domain set:
 
 ## DevTools for a forwarded website
 
-On phones and tablets, forwarded websites get a small draggable 🐞 button that opens a console, element inspector and network log in the page (see [DevTools for forwarded websites](mobile-guide.md#devtools-for-forwarded-websites)). Thumbcode adds `<script src="/__thumbcode_devtools/loader.js">` to their HTML pages; the editor never gets it. To turn it off for one website, open `<website>/__thumbcode_devtools/off` (or use the button in DevTools' Thumbcode tab); `…/on` turns it back on. That is stored in a cookie (`thumbcode_devtools=0`) on the website's address.
+Forwarded websites get a small draggable 🐞 button that opens a console, element inspector and network log in the page (see [DevTools for forwarded websites](mobile-guide.md#devtools-for-forwarded-websites)). Thumbcode adds `<script src="/__thumbcode_devtools/loader.js">` to their HTML pages; the editor never gets it. To turn it off for one website, open `<website>/__thumbcode_devtools/off` (or use the button in DevTools' Thumbcode tab); `…/on` turns it back on. That is stored in a cookie (`thumbcode_devtools=0`) on the website's address.
 
 ## Which address should the dev server listen on?
 

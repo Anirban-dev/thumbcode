@@ -1,8 +1,8 @@
 /*
  * Thumbcode DevTools for forwarded websites (https://3000-…, /proxy/3000/…).
  * Phone browsers have no DevTools, so Thumbcode adds this small script to the
- * pages of websites it forwards (never to the editor). On a touch screen it
- * shows a small 🐞 button you can drag anywhere; tapping it loads Eruda, a
+ * pages of websites it forwards (never to the editor). It shows a small 🐞
+ * button you can drag anywhere; tapping it loads Eruda, a
  * console, element inspector, network and storage viewer made for phones.
  * Console messages and errors from the moment the page loads are kept, so they
  * show up even when DevTools is opened later. DevTools' "Thumbcode" tab can
@@ -10,10 +10,12 @@
  */
 (function () {
   'use strict';
-  if (window.__thumbcodeDevtools || window.top !== window) return; // not inside frames
+  // One button per page: a frame inside a page that already has one doesn't
+  // get a second. Everything else does: phones, PCs, pages shown in a frame.
+  var parentHasIt = false;
+  try { parentHasIt = window.parent !== window && !!window.parent.__thumbcodeDevtools; } catch (e) { /* another address */ }
+  if (window.__thumbcodeDevtools || parentHasIt) return;
   window.__thumbcodeDevtools = true;
-  var touch = matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches;
-  if (!touch) return; // a PC has real DevTools
 
   // Path-style forwarding (/proxy/3000/…): the on/off switch lives under it.
   var m = /^\/proxy\/\d+(?=\/)/.exec(location.pathname);
