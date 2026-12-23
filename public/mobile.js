@@ -1,10 +1,10 @@
 /*
- * VS Code Mobile mobile layer — injected into the VS Code workbench page.
+ * Thumbcode mobile layer — injected into the VS Code workbench page.
  * Loaded synchronously in <head>, before VS Code measures the window.
  */
 (function () {
   'use strict';
-  if (window.__vscodeMobile) return;
+  if (window.__thumbcode) return;
 
   const SCRIPT = document.currentScript;
 
@@ -13,7 +13,7 @@
    * phone-friendly VS Code defaults for this page load only (your own
    * settings.json still wins, and the PC is not affected) plus the drawer UI
    * below. Mobile settings can force either layout. */
-  const LAYOUT_KEY = 'vscode-mobile.layout'; // auto | phone | desktop
+  const LAYOUT_KEY = 'thumbcode.layout'; // auto | phone | desktop
   const PHONE_MQ = matchMedia('(max-width: 760px), (max-height: 500px) and (pointer: coarse)');
   const layoutPref = () => localStorage.getItem(LAYOUT_KEY) || 'auto';
   const wantPhone = () => layoutPref() === 'phone' || (layoutPref() === 'auto' && PHONE_MQ.matches);
@@ -24,7 +24,7 @@
   try {
     const meta = document.getElementById('vscode-workbench-web-configuration');
     const conf = JSON.parse(meta.getAttribute('data-settings'));
-    // Webviews are served by VS Code Mobile itself; VS Code needs that endpoint as an
+    // Webviews are served by Thumbcode itself; VS Code needs that endpoint as an
     // absolute URL (it derives the expected message origin from it).
     if (conf.webviewEndpoint && conf.webviewEndpoint.startsWith('/')) {
       // /__webview-2/ is a fresh, uncached URL for the patched webview page
@@ -41,7 +41,7 @@
     // Ports, like code-server: VS Code detects servers started in the terminal
     // and shows them in the Ports view ("Your application running on port
     // 3000 is available"), but only when the page gives it a tunnel provider.
-    // Ours "forwards" a port by pointing at VS Code Mobile's proxy for it. The
+    // Ours "forwards" a port by pointing at Thumbcode's proxy for it. The
     // options are JSON in the page, and these are functions, so they are added
     // when workbench.js parses that JSON (once, then JSON.parse is restored).
     const portUrl = (port) => new URL(((SCRIPT && SCRIPT.dataset.proxyTemplate) || '/proxy/{{port}}/').replace('{{port}}', port), location.href).href;
@@ -60,7 +60,7 @@
     // Live Server, Jupyter, …) get the proxy URL for localhost ports.
     const resolveExternalUri = async (uri) => {
       const m = /^(https?):\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]):(\d+)(\/[^?#]*)?(\?[^#]*)?(#.*)?$/.exec(uri.toString(true));
-      // not VS Code Mobile's own address (VS Code also passes the forwarded URLs here)
+      // not Thumbcode's own address (VS Code also passes the forwarded URLs here)
       if (!m || m[2] === location.hostname || `${m[2]}:${m[3]}` === location.host) return uri;
       const x = new URL(portUrl(m[3]).replace(/\/$/, '') + (m[4] || '/') + (m[5] || '') + (m[6] || ''));
       return uri.with({ scheme: x.protocol.slice(0, -1), authority: x.host, path: x.pathname, query: x.search.slice(1), fragment: x.hash.slice(1) });
@@ -78,7 +78,7 @@
   } catch { /* not the workbench page */ }
 
   const SRC = (SCRIPT && SCRIPT.src) || '';
-  const BASE = SRC ? SRC.replace(/mobile\.js(\?.*)?$/, '') : '/__vscode-mobile/';
+  const BASE = SRC ? SRC.replace(/mobile\.js(\?.*)?$/, '') : '/__thumbcode/';
   // VS Code picks Mac keybindings only when the UA says "Macintosh" (iPad desktop mode).
   const IS_MAC = /Macintosh/.test(navigator.userAgent);
   const IS_TOUCH = matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
@@ -100,7 +100,7 @@
     gestures: true,
     repeat: true,
   };
-  const STORE_KEY = 'vscode-mobile.config.v1';
+  const STORE_KEY = 'thumbcode.config.v1';
   let cfg = load();
 
   function load() {
@@ -133,7 +133,7 @@
       configurable: true, enumerable: true,
       get() { return Math.max(120, realInnerHeight() - reserved); },
     });
-  } catch (e) { console.warn('[vscode-mobile] cannot patch innerHeight', e); }
+  } catch (e) { console.warn('[thumbcode] cannot patch innerHeight', e); }
   if (vv && vvDesc) {
     // iOS: VS Code sizes the workbench from visualViewport.
     try {
@@ -141,7 +141,7 @@
         configurable: true, enumerable: true,
         get() { return Math.max(120, realVVHeight() - reserved); },
       });
-    } catch (e) { console.warn('[vscode-mobile] cannot patch visualViewport', e); }
+    } catch (e) { console.warn('[thumbcode] cannot patch visualViewport', e); }
   }
 
   let ownResize = false;
@@ -222,7 +222,7 @@
 
   function target() {
     let el = document.activeElement || document.body;
-    if (el.closest && el.closest('.vscm-ui')) el = lastEditable || document.body;
+    if (el.closest && el.closest('.tc-ui')) el = lastEditable || document.body;
     return el;
   }
 
@@ -275,7 +275,7 @@
           updateRangeStart: s, updateRangeEnd: e, text, selectionStart: end, selectionEnd: end,
         }));
         return true;
-      } catch (err) { console.warn('[vscode-mobile] editContext insert failed', err); }
+      } catch (err) { console.warn('[thumbcode] editContext insert failed', err); }
     }
     if (isEditable(el)) {
       if (document.activeElement !== el) el.focus({ preventScroll: true });
@@ -530,7 +530,7 @@
     if (cfg.kbLock) setKbLock(cfg.kbLock);
     // Webviews (Claude Code's chat box, other extension panels) are pages of
     // their own inside frames, which the listeners above don't see. They're
-    // served from VS Code Mobile's own address, so the lock reaches into them too.
+    // served from Thumbcode's own address, so the lock reaches into them too.
     setInterval(guardFrames, 1000);
   }
 
@@ -563,7 +563,7 @@
   let catcher = null;
   function keyboardCatcher() {
     if (catcher) return catcher;
-    catcher = h('textarea', { id: 'pk-catcher', class: 'vscm-ui', 'aria-label': 'Keyboard', autocapitalize: 'off', autocomplete: 'off', autocorrect: 'off', spellcheck: 'false' });
+    catcher = h('textarea', { id: 'pk-catcher', class: 'tc-ui', 'aria-label': 'Keyboard', autocapitalize: 'off', autocomplete: 'off', autocorrect: 'off', spellcheck: 'false' });
     catcher.addEventListener('input', () => { catcher.value = ''; toast('Tap a file, the terminal or a text box to type there'); });
     document.body.append(catcher);
     return catcher;
@@ -622,7 +622,7 @@
     term: { label: '>_', title: 'Toggle terminal', combo: 'ctrl+`' },
     side: { label: '▤', title: 'Toggle sidebar', combo: 'mod+b', wb: true },
     ctrlc: { label: '^C', title: 'Ctrl+C (interrupt)', combo: 'ctrl+c' },
-    menu: { label: '☰', title: 'VS Code Mobile menu', run: () => openMenu() },
+    menu: { label: '☰', title: 'Thumbcode menu', run: () => openMenu() },
     kbd: { label: '⌨', title: 'Show / hide keyboard', run: toggleKeyboard },
     pad: { label: '✥', title: 'Drag to move the cursor (Shift to select)', pad: true },
   };
@@ -662,7 +662,7 @@
     for (const kid of kids.flat()) if (kid != null) el.append(kid.nodeType ? kid : String(kid));
     return el;
   }
-  const inOwnUi = (el) => !!(el && el.closest && el.closest('.vscm-ui'));
+  const inOwnUi = (el) => !!(el && el.closest && el.closest('.tc-ui'));
 
   // Taps on our buttons must not steal focus (that would close the keyboard).
   function keepFocus(el) {
@@ -672,8 +672,8 @@
 
   let toastTimer;
   function toast(msg) {
-    let t = document.getElementById('vscm-toast');
-    if (!t) { t = h('div', { id: 'vscm-toast', class: 'vscm-ui' }); document.body.append(t); }
+    let t = document.getElementById('tc-toast');
+    if (!t) { t = h('div', { id: 'tc-toast', class: 'tc-ui' }); document.body.append(t); }
     t.textContent = msg;
     t.classList.add('show');
     clearTimeout(toastTimer);
@@ -760,7 +760,7 @@
 
   function buildBar() {
     if (bar) bar.remove();
-    bar = h('div', { id: 'vscm-bar', class: 'vscm-ui', role: 'toolbar', 'aria-label': 'Extra keys' });
+    bar = h('div', { id: 'tc-bar', class: 'tc-ui', role: 'toolbar', 'aria-label': 'Extra keys' });
     bar.style.setProperty('--pk-h', cfg.keyHeight + 'px');
     const rows = h('div', { class: 'pk-rows' });
     for (const line of cfg.rows) {
@@ -782,9 +782,9 @@
 
   let kbFab = null;
   function buildFab() {
-    fab = keepFocus(h('div', { id: 'vscm-fab', class: 'vscm-ui', role: 'button', title: 'VS Code Mobile menu', onclick: () => openMenu() }, '☰'));
+    fab = keepFocus(h('div', { id: 'tc-fab', class: 'tc-ui', role: 'button', title: 'Thumbcode menu', onclick: () => openMenu() }, '☰'));
     // Small button that brings up the phone keyboard (and with it the key bar).
-    kbFab = keepFocus(h('div', { id: 'vscm-kbfab', class: 'vscm-ui', role: 'button', title: 'Show keyboard',
+    kbFab = keepFocus(h('div', { id: 'tc-kbfab', class: 'tc-ui', role: 'button', title: 'Show keyboard',
       onclick: () => { if (kbDragged) { kbDragged = false; return; } buzz(); kbButtonTap(); setTimeout(update, 400); } }, '⌨'));
     makeDraggable(kbFab);
     document.body.append(kbFab, fab);
@@ -909,7 +909,7 @@
     const shift = `translateY(${-gap}px)`;
     bar.style.transform = shift;
     fab.style.transform = shift;
-    const sheet = document.getElementById('vscm-sheet');
+    const sheet = document.getElementById('tc-sheet');
     if (sheet) sheet.style.transform = shift;
     kbBase = gap + (show ? bar.offsetHeight : 0);
     placeKbFab(show);
@@ -929,7 +929,7 @@
   // editor" switch in Mobile Settings or ☰ → Editor Zoom.
   //
   // The zoom is VS Code's own editor font zoom (editor.action.fontZoomIn /
-  // Out / Reset, bound by the built-in VS Code Mobile extension to
+  // Out / Reset, bound by the built-in Thumbcode extension to
   // Ctrl+Alt+Shift+9 / 8 / 0, sent to the status bar so nothing is typed):
   // 10% of the font size per step, for all editors. Nothing is scaled with
   // CSS, so VS Code's layout stays right. ☰ → Reset Zoom goes back to normal.
@@ -986,7 +986,7 @@
       if (!pc.done) return;
       // The font updates on VS Code's next layout: check a moment later.
       setTimeout(() => {
-        if (editorFontPx(editorLines(pc.ed)) === pc.px) toast('Zoom did not respond: is the built-in VS Code Mobile extension enabled?');
+        if (editorFontPx(editorLines(pc.ed)) === pc.px) toast('Zoom did not respond: is the built-in Thumbcode extension enabled?');
       }, 250);
     };
     document.addEventListener('touchstart', (e) => {
@@ -1077,7 +1077,7 @@
       ['Run Task', '▶', p('Tasks: Run Task')],
       ['Reload', '⟳', () => location.reload()],
     ]],
-    ['VS Code Mobile', [
+    ['Thumbcode', [
       ['Key Bar', '⌨', () => { cfg.barMode = cfg.barMode === 'off' ? (IS_TOUCH ? 'keyboard' : 'always') : 'off'; save(); update(); toast(cfg.barMode === 'off' ? 'Key bar off' : 'Key bar on'); }],
       ['Mobile Settings', '⚙', () => openSettings()],
       ['Show Keyboard', '⌨', toggleKeyboard],
@@ -1089,15 +1089,15 @@
   ];
 
   function closeSheet() {
-    const s = document.getElementById('vscm-sheet-wrap');
+    const s = document.getElementById('tc-sheet-wrap');
     if (s) s.remove();
   }
 
   function openMenu() {
     closeSheet();
-    const wrap = h('div', { id: 'vscm-sheet-wrap', class: 'vscm-ui' });
+    const wrap = h('div', { id: 'tc-sheet-wrap', class: 'tc-ui' });
     const backdrop = keepFocus(h('div', { class: 'pk-backdrop', onclick: closeSheet }));
-    const sheet = h('div', { id: 'vscm-sheet', class: 'pk-sheet' });
+    const sheet = h('div', { id: 'tc-sheet', class: 'pk-sheet' });
     sheet.append(h('div', { class: 'pk-grip' }));
     for (const [section, items] of MENU) {
       sheet.append(h('div', { class: 'pk-section' }, section));
@@ -1122,7 +1122,7 @@
 
   function openSettings(focus) {
     closeSheet();
-    document.getElementById('vscm-settings')?.remove();
+    document.getElementById('tc-settings')?.remove();
     const tokens = Object.keys(KEYS).join('  ');
     const rowsArea = h('textarea', { class: 'pk-input', rows: 5, spellcheck: 'false', autocapitalize: 'off', autocomplete: 'off' });
     rowsArea.value = cfg.rows.join('\n');
@@ -1145,9 +1145,9 @@
     const aboutBox = h('div', { class: 'pk-reco', id: 'pk-about' }, h('p', { class: 'pk-help' }, 'Loading…'));
     const updateBox = h('div', { class: 'pk-reco', id: 'pk-updates' }, h('p', { class: 'pk-help' }, 'Loading…'));
 
-    const panel = h('div', { id: 'vscm-settings', class: 'vscm-ui pk-modal' },
+    const panel = h('div', { id: 'tc-settings', class: 'tc-ui pk-modal' },
       h('div', { class: 'pk-modal-card' },
-        h('div', { class: 'pk-modal-head' }, h('b', {}, 'VS Code Mobile settings'),
+        h('div', { class: 'pk-modal-head' }, h('b', {}, 'Thumbcode settings'),
           h('button', { class: 'pk-btn pk-ghost', onclick: () => panel.remove() }, '✕')),
         h('div', { class: 'pk-modal-body' },
           h('label', { class: 'pk-field' }, 'Show key bar', mode),
@@ -1163,7 +1163,7 @@
           h('div', { class: 'pk-section' }, 'Updates'),
           updateBox,
           h('div', { class: 'pk-section' }, 'Import'),
-          h('p', { class: 'pk-help' }, 'Bring settings, keybindings, snippets and extensions over from code-server, VS Code, Cursor or another editor on this machine. On a PC: Command Palette (F1) → "VS Code Mobile: Import Settings & Extensions…".'),
+          h('p', { class: 'pk-help' }, 'Bring settings, keybindings, snippets and extensions over from code-server, VS Code, Cursor or another editor on this machine. On a PC: Command Palette (F1) → "Thumbcode: Import Settings & Extensions…".'),
           h('button', { class: 'pk-btn', onclick: () => { panel.remove(); openImport(); } }, 'Import from another editor…'),
           h('div', { class: 'pk-section' }, 'About & uninstall'),
           aboutBox),
@@ -1203,7 +1203,7 @@
     }
     box.textContent = '';
     box.append(h('p', { class: 'pk-help' },
-      `VS Code Mobile ${info.version || ''} · VS Code ${info.vscode || '?'}`), h('p', { class: 'pk-help' }, `App: ${info.app}`), h('p', { class: 'pk-help' }, `Your data: ${info.data}`));
+      `Thumbcode ${info.version || ''} · VS Code ${info.vscode || '?'}`), h('p', { class: 'pk-help' }, `App: ${info.app}`), h('p', { class: 'pk-help' }, `Your data: ${info.data}`));
     if (!info.installed) {
       box.append(h('p', { class: 'pk-help' }, 'Running from a source folder (npm start), so there is nothing to uninstall here. Stop it and delete the folder to remove it.'));
       return;
@@ -1213,8 +1213,8 @@
     const btn = h('button', {
       class: 'pk-btn pk-danger', onclick: async () => {
         if (!armed) {
-          btn.textContent = purge.checked ? 'Tap again: remove VS Code Mobile AND your data' : 'Tap again to uninstall';
-          armed = setTimeout(() => { armed = null; btn.textContent = 'Uninstall VS Code Mobile'; }, 5000);
+          btn.textContent = purge.checked ? 'Tap again: remove Thumbcode AND your data' : 'Tap again to uninstall';
+          armed = setTimeout(() => { armed = null; btn.textContent = 'Uninstall Thumbcode'; }, 5000);
           return;
         }
         clearTimeout(armed);
@@ -1222,18 +1222,18 @@
         try {
           const r = await fetch(BASE + 'api/uninstall', {
             method: 'POST', credentials: 'same-origin',
-            headers: { 'content-type': 'application/json', 'x-vscode-mobile': '1' },
+            headers: { 'content-type': 'application/json', 'x-thumbcode': '1' },
             body: JSON.stringify({ purge: purge.checked }),
           });
           const out = await r.json();
           if (!r.ok) throw new Error(out.error || r.status);
           showUninstalled(out);
         } catch (e) {
-          btn.disabled = false; btn.textContent = 'Uninstall VS Code Mobile'; armed = null;
+          btn.disabled = false; btn.textContent = 'Uninstall Thumbcode'; armed = null;
           toast('Uninstall failed: ' + e.message);
         }
       },
-    }, 'Uninstall VS Code Mobile');
+    }, 'Uninstall Thumbcode');
     box.append(
       h('label', { class: 'pk-check' }, purge, ' Also delete my settings, extensions and logs'),
       h('p', { class: 'pk-help' }, 'Your project files are never touched.'),
@@ -1250,14 +1250,14 @@
     let u;
     try { u = await api('api/update'); } catch (e) { box.textContent = 'Could not load: ' + e.message; return; }
     box.textContent = '';
-    const status = u.pinned ? `pinned to ${u.pinned} (VSCODE_MOBILE_VSCODE_VERSION)`
+    const status = u.pinned ? `pinned to ${u.pinned} (THUMBCODE_VSCODE_VERSION)`
       : u.available ? `VS Code ${u.latest} is available`
         : u.latest ? 'up to date' : u.error ? `could not check: ${u.error}` : 'not checked yet';
     const pcStatus = u.appAvailable ? `${u.appLatest} is available` : u.appLatest ? 'up to date' : 'no release info';
     box.append(h('p', {}, h('b', {}, `VS Code ${u.current || '?'}`), ` · ${status}`),
-      h('p', {}, h('b', {}, `VS Code Mobile ${u.appVersion || '?'}`), ` · ${pcStatus}`,
+      h('p', {}, h('b', {}, `Thumbcode ${u.appVersion || '?'}`), ` · ${pcStatus}`,
         u.appAvailable && u.appUrl ? ' · ' : '', u.appAvailable && u.appUrl ? h('a', { href: u.appUrl, target: '_blank', rel: 'noopener' }, 'what\'s new') : ''),
-      h('p', { class: 'pk-help' }, `Checked ${ago(u.checkedAt)}. Sources: github.com/gitpod-io/openvscode-server and the VS Code Mobile releases.`));
+      h('p', { class: 'pk-help' }, `Checked ${ago(u.checkedAt)}. Sources: github.com/gitpod-io/openvscode-server and the Thumbcode releases.`));
     const logBox = h('pre', { class: 'pk-log hidden' });
     const row = h('div', { class: 'pk-row' });
     const check = h('button', { class: 'pk-btn pk-ghost', onclick: async () => { check.disabled = true; check.textContent = 'Checking…'; try { await api('api/update/check', {}); } catch (e) { toast(e.message); } loadUpdates(box); } }, 'Check now');
@@ -1267,20 +1267,20 @@
       return;
     }
     if (u.available) row.append(h('button', { class: 'pk-btn', onclick: () => startUpdate('vscode', box) }, `Update to ${u.latest}`));
-    if (u.installed) row.append(h('button', { class: u.appAvailable ? 'pk-btn' : 'pk-btn pk-ghost', onclick: () => startUpdate('vscode-mobile', box) }, u.appAvailable ? `Update VS Code Mobile to ${u.appLatest}` : 'Reinstall VS Code Mobile'));
+    if (u.installed) row.append(h('button', { class: u.appAvailable ? 'pk-btn' : 'pk-btn pk-ghost', onclick: () => startUpdate('thumbcode', box) }, u.appAvailable ? `Update Thumbcode to ${u.appLatest}` : 'Reinstall Thumbcode'));
     else if (u.appAvailable) box.append(h('p', { class: 'pk-help' }, 'This copy runs from a source folder: update it with git pull, then restart (or install a release with install.sh).'));
     const auto = h('input', { type: 'checkbox', checked: u.autoUpdate, disabled: u.autoUpdateFromEnv || !!u.pinned });
-    auto.addEventListener('change', async () => { try { await api('api/update/auto', { on: auto.checked }); toast(auto.checked ? 'VS Code updates itself when VS Code Mobile starts' : 'Automatic updates off'); } catch (e) { toast(e.message); } });
+    auto.addEventListener('change', async () => { try { await api('api/update/auto', { on: auto.checked }); toast(auto.checked ? 'VS Code updates itself when Thumbcode starts' : 'Automatic updates off'); } catch (e) { toast(e.message); } });
     box.append(row,
-      h('label', { class: 'pk-check pk-nowrap' }, auto, h('span', {}, 'Update VS Code automatically when VS Code Mobile starts')),
-      h('p', { class: 'pk-help' }, 'Updating restarts VS Code: terminals restart, open files and unsaved changes are kept by the page, which then asks you to reload. Extensions update themselves from Open VSX.' + (u.autoUpdateFromEnv ? ' (Automatic updates are set by VSCODE_MOBILE_AUTO_UPDATE.)' : '')),
+      h('label', { class: 'pk-check pk-nowrap' }, auto, h('span', {}, 'Update VS Code automatically when Thumbcode starts')),
+      h('p', { class: 'pk-help' }, 'Updating restarts VS Code: terminals restart, open files and unsaved changes are kept by the page, which then asks you to reload. Extensions update themselves from Open VSX.' + (u.autoUpdateFromEnv ? ' (Automatic updates are set by THUMBCODE_AUTO_UPDATE.)' : '')),
       logBox);
     if (u.job && u.job.running) followUpdate(box, logBox);
   }
 
   async function startUpdate(target, box) {
     if (target === 'vscode' && !confirm('Update VS Code now? It restarts; your terminals restart too.')) return;
-    if (target === 'vscode-mobile' && !confirm('Update VS Code Mobile now? It stops and starts again; terminals restart.')) return;
+    if (target === 'thumbcode' && !confirm('Update Thumbcode now? It stops and starts again; terminals restart.')) return;
     try { await api('api/update', { target }); } catch (e) { return toast('Update failed: ' + e.message); }
     const logBox = box.querySelector('.pk-log');
     box.querySelectorAll('button').forEach((b) => { b.disabled = true; });
@@ -1316,12 +1316,12 @@
     tick(); setInterval(tick, 60000);
     setTimeout(async () => {
       let u; try { u = await api('api/update'); } catch { return; }
-      // A VS Code Mobile release brings its own tested VS Code, so it wins.
+      // A Thumbcode release brings its own tested VS Code, so it wins.
       const pc = u.appAvailable;
-      const key = pc ? 'vscode-mobile-' + u.appLatest : u.latest;
+      const key = pc ? 'thumbcode-' + u.appLatest : u.latest;
       if (!(pc || u.available) || localStorage.getItem('pk-update-seen') === key || document.getElementById('pk-banner')) return;
-      const b = h('div', { id: 'pk-banner', class: 'vscm-ui' },
-        h('span', {}, pc ? `VS Code Mobile ${u.appLatest} is available (you have ${u.appVersion}).` : `VS Code ${u.latest} is available (you have ${u.current}).`),
+      const b = h('div', { id: 'pk-banner', class: 'tc-ui' },
+        h('span', {}, pc ? `Thumbcode ${u.appLatest} is available (you have ${u.appVersion}).` : `VS Code ${u.latest} is available (you have ${u.current}).`),
         h('button', { class: 'pk-btn', onclick: () => { b.remove(); openSettings('updates'); } }, 'Update…'),
         h('button', { class: 'pk-btn pk-ghost', onclick: () => { localStorage.setItem('pk-update-seen', key); b.remove(); } }, 'Later'));
       document.body.append(keepFocus(b));
@@ -1334,14 +1334,14 @@
 
   const api = (p, body) => fetch(BASE + p, body === undefined ? { credentials: 'same-origin' } : {
     method: 'POST', credentials: 'same-origin',
-    headers: { 'content-type': 'application/json', 'x-vscode-mobile': '1' }, body: JSON.stringify(body),
+    headers: { 'content-type': 'application/json', 'x-thumbcode': '1' }, body: JSON.stringify(body),
   }).then(async (r) => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || r.statusText); return j; });
 
   // Like Cursor's "Import from VS Code": asked once, when another editor's
   // data is found on this machine.
   function offerImport() {
-    const forced = sessionStorage.getItem('vscode-mobile-import');
-    sessionStorage.removeItem('vscode-mobile-import');
+    const forced = sessionStorage.getItem('thumbcode-import');
+    sessionStorage.removeItem('thumbcode-import');
     waitFor(() => document.querySelector('.monaco-workbench .part.editor'), 60000).then(() => setTimeout(async () => {
       try {
         const r = await api('api/import');
@@ -1352,7 +1352,7 @@
 
   async function openImport(opt = {}) {
     closeSheet();
-    document.getElementById('vscode-mobile-import')?.remove();
+    document.getElementById('thumbcode-import')?.remove();
     const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
     const list = h('div', { class: 'pk-sources' }, h('p', { class: 'pk-help' }, 'Looking for other editors…'));
     const logBox = h('pre', { class: 'pk-log hidden' });
@@ -1376,12 +1376,12 @@
             h('code', {}, src.user || src.ext))));
       });
     };
-    const panel = h('div', { id: 'vscode-mobile-import', class: 'vscm-ui pk-modal' },
+    const panel = h('div', { id: 'thumbcode-import', class: 'tc-ui pk-modal' },
       h('div', { class: 'pk-modal-card' },
         h('div', { class: 'pk-modal-head' }, h('b', {}, opt.first ? 'Import your editor setup?' : 'Import from another editor'),
           h('button', { class: 'pk-btn pk-ghost', onclick: close }, '✕')),
         h('div', { class: 'pk-modal-body' },
-          h('p', { class: 'pk-help' }, 'Copies settings, keybindings, snippets and extensions into VS Code Mobile. The other editor is not changed. A setting you already have here keeps your value. Extensions built for another CPU or a newer VS Code are installed from Open VSX instead.'),
+          h('p', { class: 'pk-help' }, 'Copies settings, keybindings, snippets and extensions into Thumbcode. The other editor is not changed. A setting you already have here keeps your value. Extensions built for another CPU or a newer VS Code are installed from Open VSX instead.'),
           h('div', { class: 'pk-section' }, 'From'), list,
           h('details', {}, h('summary', {}, 'Another folder…'),
             h('div', { class: 'pk-row' }, other, h('button', {
@@ -1426,14 +1426,14 @@
   }
 
   function showUninstalled(out) {
-    document.getElementById('vscm-settings')?.remove();
-    document.body.append(h('div', { class: 'vscm-ui pk-done' },
+    document.getElementById('tc-settings')?.remove();
+    document.body.append(h('div', { class: 'tc-ui pk-done' },
       h('div', { class: 'pk-modal-card' },
-        h('div', { class: 'pk-modal-head' }, h('b', {}, 'VS Code Mobile is uninstalled')),
+        h('div', { class: 'pk-modal-head' }, h('b', {}, 'Thumbcode is uninstalled')),
         h('div', { class: 'pk-modal-body' },
           h('p', {}, 'The server has stopped and its files are removed.'),
           out.kept ? h('p', { class: 'pk-help' }, `Your settings and extensions were kept in ${out.kept}. Reinstalling picks them up again.`) : h('p', { class: 'pk-help' }, 'Your settings and extensions were deleted too.'),
-          h('p', { class: 'pk-help' }, 'If you added VS Code Mobile to your container\'s startup script, remove those lines.'),
+          h('p', { class: 'pk-help' }, 'If you added Thumbcode to your container\'s startup script, remove those lines.'),
           h('p', {}, 'You can close this tab.')))));
   }
 
@@ -1617,7 +1617,7 @@
   function scheduleMerge(ms = 300) { clearTimeout(mergeTimer); mergeTimer = setTimeout(mergeSplits, ms); }
 
   function setupPhone() {
-    burger = keepFocus(h('div', { id: 'pk-burger', class: 'vscm-ui hidden', role: 'button', title: 'Explorer, Search, Git, Extensions…', onclick: toggleDrawer }, '☰'));
+    burger = keepFocus(h('div', { id: 'pk-burger', class: 'tc-ui hidden', role: 'button', title: 'Explorer, Search, Git, Extensions…', onclick: toggleDrawer }, '☰'));
     document.body.append(burger);
     waitFor(() => wb() && document.querySelector('.monaco-workbench .part.editor'), 30000).then(() => {
       const loadedAt = Date.now();
@@ -1688,8 +1688,8 @@
   /* localhost links → the port proxy. Your browser isn't on the server, so
    * http://localhost:3000 (the Ports view's "Open in Browser", a URL printed in
    * the terminal, an extension opening its dev server) would go nowhere. Like
-   * code-server, VS Code Mobile sends those through its port proxy instead: the port
-   * subdomain (VSCODE_MOBILE_PROXY_DOMAIN) or /proxy/<port>/. */
+   * code-server, Thumbcode sends those through its port proxy instead: the port
+   * subdomain (THUMBCODE_PROXY_DOMAIN) or /proxy/<port>/. */
   const PROXY_TPL = (SCRIPT && SCRIPT.dataset.proxyTemplate) || '/proxy/{{port}}/';
   function viaProxy(u) {
     try {
@@ -1702,7 +1702,7 @@
   }
   // Ctrl+Shift+V in a Markdown file: preview in the same tab. The built-in
   // markdown extension binds the same keys ("Open Preview") and wins the tie,
-  // so take the key first whenever VS Code Mobile's "Preview in This Tab" (or, in
+  // so take the key first whenever Thumbcode's "Preview in This Tab" (or, in
   // the preview, "Show Source in This Tab") button is showing for the active
   // editor. Keys pressed inside the preview arrive here re-sent by VS Code.
   function setupMarkdownKey() {
@@ -1744,11 +1744,11 @@
   ].join(', ');
   function setupPopupClose() {
     if (!IS_TOUCH) return;
-    const x = keepFocus(h('div', { id: 'pk-popclose', class: 'vscm-ui hidden', role: 'button', title: 'Close (Esc)' }, '✕'));
+    const x = keepFocus(h('div', { id: 'pk-popclose', class: 'tc-ui hidden', role: 'button', title: 'Close (Esc)' }, '✕'));
     document.body.append(x);
     let target = null;
     const visible = (el) => {
-      if (!el.isConnected || el.closest('.vscm-ui')) return false;
+      if (!el.isConnected || el.closest('.tc-ui')) return false;
       const r = el.getBoundingClientRect();
       if (r.width < 20 || r.height < 16) return false;
       const cs = getComputedStyle(el);
@@ -1804,7 +1804,7 @@
     if (swRegistered.has(url)) return;
     swRegistered.add(url);
     navigator.serviceWorker.register(url, { scope: WEBVIEW_PRE }) // classic: module workers are fetched without cookies
-      .catch((e) => { console.warn('[vscode-mobile] webview service worker:', e.message); checkLogin(); });
+      .catch((e) => { console.warn('[thumbcode] webview service worker:', e.message); checkLogin(); });
   }
   function setupWebviewWorker() {
     registerWebviewWorker(SCRIPT && SCRIPT.dataset.swVersion, 'vscode-resource.vscode-cdn.net', location.host);
@@ -1823,7 +1823,7 @@
     }).observe(document.body, { childList: true, subtree: true });
   }
 
-  /* Login in front of VS Code Mobile (Tinyauth, code-server, Authelia, …) expired?
+  /* Login in front of Thumbcode (Tinyauth, code-server, Authelia, …) expired?
    * The editor keeps working over its open connection, but every new download
    * (webviews, extensions, icons) gets redirected to the login page, which
    * shows up as errors like "Could not register service worker … behind a
@@ -1842,7 +1842,7 @@
 
   function reloadBanner(text, action = 'Reload') {
     document.getElementById('pk-banner')?.remove();
-    const b = h('div', { id: 'pk-banner', class: 'vscm-ui' },
+    const b = h('div', { id: 'pk-banner', class: 'tc-ui' },
       h('span', {}, text),
       h('button', { class: 'pk-btn', onclick: () => location.reload() }, action),
       h('button', { class: 'pk-btn pk-ghost', onclick: () => b.remove() }, '✕'));
@@ -1854,7 +1854,7 @@
   /* ================================================================ */
 
   function boot() {
-    document.documentElement.classList.add('vscm', IS_TOUCH ? 'vscm-touch' : 'vscm-fine');
+    document.documentElement.classList.add('tc', IS_TOUCH ? 'tc-touch' : 'tc-fine');
     buildFab();
     buildBar();
     setupPhone();
@@ -1889,14 +1889,14 @@
     document.addEventListener('focusin', () => setTimeout(update, 350));
     document.addEventListener('focusout', () => setTimeout(update, 350));
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && document.getElementById('vscm-sheet-wrap')) { closeSheet(); }
+      if (e.key === 'Escape' && document.getElementById('tc-sheet-wrap')) { closeSheet(); }
     });
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
   else boot();
 
-  window.__vscodeMobile = {
+  window.__thumbcode = {
     sendKey, insertText, runPalette, combo, openMenu, openSettings, openAppMenu, openImport, toggleDrawer, toggleKeyboard, checkLogin,
     get phone() { return isPhone(); },
     get config() { return cfg; }, get reserved() { return reserved; }, get keyboardOpen() { return kbOpen; },

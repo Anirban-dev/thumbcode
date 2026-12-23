@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /*
- * VS Code Mobile — a standalone, mobile-first VS Code in the browser.
+ * Thumbcode — a standalone, mobile-first VS Code in the browser.
  *
  * One process, one port (41739 for `npm start`, 3000 for `npm run dev`):
  *   - starts and supervises its own VS Code server (openvscode-server, the
@@ -9,7 +9,7 @@
  *     gestures, quick actions) into the VS Code page
  *   - proxies dev servers: /proxy/<port>/ and /absproxy/<port>/
  *
- * VS Code Mobile has no login of its own. It listens on 127.0.0.1 by default, so
+ * Thumbcode has no login of its own. It listens on 127.0.0.1 by default, so
  * it is only reachable through something that does the login for it: the
  * code-server port proxy (https://41739-code.<domain>), or a reverse proxy
  * such as Traefik with an auth middleware. See docs/.
@@ -34,22 +34,22 @@ const importer = require('./scripts/import-data');
 
 // `npm start` -> 41739 (a port nothing else uses), `npm run dev` -> 3000.
 // Dev mode has its own data folder so both can run side by side.
-const DEV = process.argv.includes('--dev') || process.env.VSCODE_MOBILE_DEV === '1';
+const DEV = process.argv.includes('--dev') || process.env.THUMBCODE_DEV === '1';
 const START_PORT = 41739;
 const DEV_PORT = 3000;
-const PORT = Number(process.env.VSCODE_MOBILE_PORT) || (DEV ? DEV_PORT : START_PORT);
-const HOST = process.env.VSCODE_MOBILE_HOST || '127.0.0.1';
+const PORT = Number(process.env.THUMBCODE_PORT) || (DEV ? DEV_PORT : START_PORT);
+const HOST = process.env.THUMBCODE_HOST || '127.0.0.1';
 // XDG data dir (~/.local/share/...), the same place opencode & co. keep state;
 // in fat dev containers ~/.local is usually a persistent mount.
-const DATA_DIR = process.env.VSCODE_MOBILE_DATA_DIR ||
-  path.join(process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share'), DEV ? 'vscode-mobile-dev' : 'vscode-mobile');
-const DEFAULT_FOLDER = process.env.VSCODE_MOBILE_FOLDER || os.homedir();
-const PUBLIC_URL = (process.env.VSCODE_MOBILE_PUBLIC_URL || '').replace(/\/+$/, '');
+const DATA_DIR = process.env.THUMBCODE_DATA_DIR ||
+  path.join(process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share'), DEV ? 'thumbcode-dev' : 'thumbcode');
+const DEFAULT_FOLDER = process.env.THUMBCODE_FOLDER || os.homedir();
+const PUBLIC_URL = (process.env.THUMBCODE_PUBLIC_URL || '').replace(/\/+$/, '');
 // Port subdomains, like code-server's --proxy-domain: with
-// VSCODE_MOBILE_PROXY_DOMAIN="{{port}}-mobile.example.com", https://3000-mobile.example.com
+// THUMBCODE_PROXY_DOMAIN="{{port}}-mobile.example.com", https://3000-mobile.example.com
 // shows the app on port 3000. A plain domain ("example.com") means
 // {{port}}.example.com. Several, comma-separated. {{host}} matches any host.
-const PROXY_DOMAINS = (process.env.VSCODE_MOBILE_PROXY_DOMAIN || '').split(',').map((d) => d.trim()).filter(Boolean)
+const PROXY_DOMAINS = (process.env.THUMBCODE_PROXY_DOMAIN || '').split(',').map((d) => d.trim()).filter(Boolean)
   .map((d) => (d.includes('{{port}}') ? d : `{{port}}.${d}`));
 const PROXY_DOMAIN_RES = PROXY_DOMAINS.map((d) => new RegExp('^' + d.split('{{port}}').map((part) => part
   .split('{{host}}').map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.+')).join('(\\d{1,5})') + '$', 'i'));
@@ -64,7 +64,7 @@ const TOKEN_FILE = path.join(DATA_DIR, 'connection-token');
 const PUBLIC_DIR = path.join(__dirname, 'public');
 // VS Code defaults used only on phones (narrow screens); see public/mobile.js.
 const PHONE_DEFAULTS_FILE = path.join(__dirname, 'settings', 'phone-defaults.json');
-const MARKER = '/__vscode-mobile/';
+const MARKER = '/__thumbcode/';
 
 const MIME = {
   '.js': 'text/javascript; charset=utf-8',
@@ -88,7 +88,7 @@ const saveState = () => {
 /* The VS Code server child process                                     */
 /* ------------------------------------------------------------------ */
 
-// Secret shared only between VS Code Mobile and its VS Code server; the browser
+// Secret shared only between Thumbcode and its VS Code server; the browser
 // never sees it. It stops other local processes from using the internal port.
 const token = (() => {
   try { const t = fs.readFileSync(TOKEN_FILE, 'utf8').trim(); if (t) return t; } catch { /* new */ }
@@ -127,20 +127,20 @@ function waitReady(port, timeoutMs = 60_000) {
   });
 }
 
-// VS Code Mobile's own commands (Command Palette → "VS Code Mobile: Import…") come
+// Thumbcode's own commands (Command Palette → "Thumbcode: Import…") come
 // from a tiny extension. It goes into the bundled VS Code's built-in
 // extensions, refreshed on every start: it can't be uninstalled by accident,
 // isn't in the user's extension list, and survives `npm run update-vscode`.
 function installBuiltinExtension() {
   const src = path.join(__dirname, 'vscode-extension');
-  const dst = path.join(VSCODE_DIR, 'extensions', 'vscode-mobile');
+  const dst = path.join(VSCODE_DIR, 'extensions', 'thumbcode');
   try {
     if (!fs.existsSync(src) || !fs.existsSync(path.dirname(dst))) return;
     const same = (f) => { try { return fs.readFileSync(path.join(src, f)).equals(fs.readFileSync(path.join(dst, f))); } catch { return false; } };
     if (fs.readdirSync(src).every(same)) return;
     fs.rmSync(dst, { recursive: true, force: true });
     fs.cpSync(src, dst, { recursive: true });
-  } catch (e) { log('could not install the VS Code Mobile extension:', e.message); }
+  } catch (e) { log('could not install the Thumbcode extension:', e.message); }
 }
 
 async function startVSCode() {
@@ -166,7 +166,7 @@ async function startVSCode() {
     ? `${PUBLIC_URL.startsWith('http://') ? 'http' : 'https'}://${PROXY_DOMAINS[0]}/`
     : PUBLIC_URL ? `${PUBLIC_URL}/proxy/{{port}}/` : './proxy/{{port}}/';
   // For the built-in extension (vscode-extension/), which calls our API.
-  env.VSCODE_MOBILE_INTERNAL_URL = `http://${/^(0\.0\.0\.0|::|)$/.test(HOST) ? '127.0.0.1' : HOST.includes(':') ? `[${HOST}]` : HOST}:${PORT}`;
+  env.THUMBCODE_INTERNAL_URL = `http://${/^(0\.0\.0\.0|::|)$/.test(HOST) ? '127.0.0.1' : HOST.includes(':') ? `[${HOST}]` : HOST}:${PORT}`;
   fs.mkdirSync(SERVER_DATA_DIR, { recursive: true });
   fs.mkdirSync(EXTENSIONS_DIR, { recursive: true });
   child = spawn(VSCODE_BIN, [
@@ -179,7 +179,7 @@ async function startVSCode() {
   ], { env, stdio: ['ignore', 'pipe', 'pipe'], detached: true }); // own process group
 
   const out = (buf) => buf.toString().split('\n').filter(Boolean).forEach((l) => {
-    if (process.env.VSCODE_MOBILE_DEBUG || /error|fail/i.test(l)) log('[vscode]', l);
+    if (process.env.THUMBCODE_DEBUG || /error|fail/i.test(l)) log('[vscode]', l);
   });
   child.stdout.on('data', out);
   child.stderr.on('data', out);
@@ -206,12 +206,12 @@ async function startVSCode() {
   }
 }
 
-// The VS Code folder was updated (Update button, `vscode-mobile update-vscode`,
-// or the other VS Code Mobile sharing this checkout): the running server's files
+// The VS Code folder was updated (Update button, `thumbcode update-vscode`,
+// or the other Thumbcode sharing this checkout): the running server's files
 // are gone, so restart it on the new version. Open tabs then offer a reload.
 let runningVersion = '';
 function vscodeVersionOnDisk() {
-  try { return fs.readFileSync(path.join(VSCODE_DIR, '.vscode-mobile-version'), 'utf8').trim(); } catch { return ''; }
+  try { return fs.readFileSync(path.join(VSCODE_DIR, '.thumbcode-version'), 'utf8').trim(); } catch { return ''; }
 }
 setInterval(() => {
   if (!child || stopping || (updateJob && updateJob.running)) return;
@@ -250,8 +250,8 @@ function killVSCode(sig = 'SIGTERM') {
 process.on('exit', () => killVSCode('SIGKILL'));
 // A bug in one request must not end everyone's session (VS Code, terminals,
 // unsaved work): log it and keep serving, as code-server does.
-process.on('uncaughtException', (e) => { log('uncaught error (VS Code Mobile keeps running):', e && e.stack || e); });
-process.on('unhandledRejection', (e) => { log('unhandled rejection (VS Code Mobile keeps running):', e && e.stack || e); });
+process.on('uncaughtException', (e) => { log('uncaught error (Thumbcode keeps running):', e && e.stack || e); });
+process.on('unhandledRejection', (e) => { log('unhandled rejection (Thumbcode keeps running):', e && e.stack || e); });
 
 // Where to open it. Started from a code-server terminal, VSCODE_PROXY_URI holds
 // the port-proxy template (https://{{port}}-code.example.com/).
@@ -264,7 +264,7 @@ function printBanner() {
   else if (tpl && /^https?:\/\//.test(tpl) && tpl.includes('{{port}}')) {
     lines.push(`  ${green('➜')}  Phone:  ${bold(tpl.replace('{{port}}', PORT))}`);
   }
-  console.log(`\n  ${bold('VS Code Mobile' + (DEV ? ' (dev)' : ''))} ready\n\n${lines.join('\n')}\n\n  Press Ctrl+C to stop\n`);
+  console.log(`\n  ${bold('Thumbcode' + (DEV ? ' (dev)' : ''))} ready\n\n${lines.join('\n')}\n\n  Press Ctrl+C to stop\n`);
 }
 
 function shutdown() {
@@ -284,18 +284,18 @@ process.on('SIGHUP', shutdown); // terminal closed
 /* ------------------------------------------------------------------ */
 
 function injectWorkbench(html) {
-  if (!html.includes('vscode-workbench-web-configuration') || html.includes('__vscode-mobile/mobile.js')) return html;
+  if (!html.includes('vscode-workbench-web-configuration') || html.includes('__thumbcode/mobile.js')) return html;
   html = html.replace(/<meta name="viewport" content="([^"]*)"/, (m, c) => {
     let content = c;
     if (!/interactive-widget/.test(content)) content += ', interactive-widget=resizes-content';
     if (!/viewport-fit/.test(content)) content += ', viewport-fit=cover';
     return `<meta name="viewport" content="${content}"`;
   });
-  // Installable app (PWA): VS Code Mobile's own manifest and icons. The browser only
+  // Installable app (PWA): Thumbcode's own manifest and icons. The browser only
   // uses the first manifest link, so VS Code's is removed. (Ours is fetched with
   // cookies, so it also works behind a login proxy.)
   html = html.replace(/<link rel="manifest"[^>]*>\s*/g, '').replace(/<link rel="apple-touch-icon"[^>]*>\s*/g, '');
-  // Serve webviews from VS Code Mobile itself instead of Microsoft's CDN.
+  // Serve webviews from Thumbcode itself instead of Microsoft's CDN.
   const base = /href="([^"]*)\/out\/vs\/code\/browser\/workbench\/workbench\.css"/.exec(html);
   if (base) {
     html = html.replace(/(<meta id="vscode-workbench-web-configuration" data-settings=")([^"]*)(")/, (m, a, data, z) => {
@@ -312,12 +312,12 @@ function injectWorkbench(html) {
   // before the workbench measures the window.
   const tags =
     '<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">' +
-    '<meta name="apple-mobile-web-app-title" content="VS Code Mobile">' +
-    '<link rel="manifest" href="/__vscode-mobile/manifest.webmanifest" crossorigin="use-credentials">' +
-    '<link rel="apple-touch-icon" href="/__vscode-mobile/icon-192.png">' +
-    '<link rel="stylesheet" href="/__vscode-mobile/mobile.css">' +
+    '<meta name="apple-mobile-web-app-title" content="Thumbcode">' +
+    '<link rel="manifest" href="/__thumbcode/manifest.webmanifest" crossorigin="use-credentials">' +
+    '<link rel="apple-touch-icon" href="/__thumbcode/icon-192.png">' +
+    '<link rel="stylesheet" href="/__thumbcode/mobile.css">' +
     // Phone defaults ride along as a data attribute (no inline script needed).
-    `<script src="/__vscode-mobile/mobile.js" data-sw-version="${webviewWorkerVersion()}" data-proxy-template="${proxyTemplate()}" data-phone-defaults="${JSON.stringify(readPhoneDefaults()).replace(/&/g, '&amp;').replace(/"/g, '&quot;')}"></script>`;
+    `<script src="/__thumbcode/mobile.js" data-sw-version="${webviewWorkerVersion()}" data-proxy-template="${proxyTemplate()}" data-phone-defaults="${JSON.stringify(readPhoneDefaults()).replace(/&/g, '&amp;').replace(/"/g, '&quot;')}"></script>`;
   return html.replace('</head>', tags + '</head>');
 }
 
@@ -327,7 +327,7 @@ const proxyTemplate = () => (PROXY_DOMAINS[0] && !PROXY_DOMAINS[0].includes('{{h
 function startingPage() {
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="refresh" content="2">
-<title>VS Code Mobile — starting</title>
+<title>Thumbcode — starting</title>
 <style>html,body{height:100%;margin:0}body{display:flex;align-items:center;justify-content:center;
 background:#1e1e1e;color:#ddd;font:16px system-ui,-apple-system,Roboto,sans-serif;text-align:center}
 b{font-size:22px}p{opacity:.7}</style></head>
@@ -360,7 +360,7 @@ function webviewWorkerVersion() {
 const readPhoneDefaults = () => { try { return JSON.parse(fs.readFileSync(PHONE_DEFAULTS_FILE, 'utf8')); } catch { return {}; } };
 
 /* ------------------------------------------------------------------ */
-/* VS Code Mobile endpoints                                                 */
+/* Thumbcode endpoints                                                 */
 /* ------------------------------------------------------------------ */
 
 function send(res, status, body, type = 'application/json; charset=utf-8', extra = {}) {
@@ -388,16 +388,16 @@ function readBody(req, limit = 64 * 1024) {
 /* Install info + uninstall (Settings → Uninstall in the UI)           */
 /* ------------------------------------------------------------------ */
 
-// install.sh puts the app in <prefix>/lib/vscode-mobile and the command in
-// <prefix>/bin/vscode-mobile. A plain checkout (npm start) is not "installed".
+// install.sh puts the app in <prefix>/lib/thumbcode and the command in
+// <prefix>/bin/thumbcode. A plain checkout (npm start) is not "installed".
 function installInfo() {
   const app = fs.realpathSync(__dirname);
   const lib = path.dirname(app);
-  const installed = path.basename(app) === 'vscode-mobile' && path.basename(lib) === 'lib' &&
-    fs.existsSync(path.join(app, '.vscode-mobile-source'));
+  const installed = path.basename(app) === 'thumbcode' && path.basename(lib) === 'lib' &&
+    fs.existsSync(path.join(app, '.thumbcode-source'));
   let version = '', vscode = '';
   try { version = JSON.parse(fs.readFileSync(path.join(app, 'package.json'), 'utf8')).version; } catch {}
-  try { vscode = fs.readFileSync(path.join(VSCODE_DIR, '.vscode-mobile-version'), 'utf8').trim(); } catch {}
+  try { vscode = fs.readFileSync(path.join(VSCODE_DIR, '.thumbcode-version'), 'utf8').trim(); } catch {}
   return { installed, app, prefix: path.dirname(lib), data: DATA_DIR, version, vscode };
 }
 
@@ -412,11 +412,11 @@ function uninstallFiles(purge) {
   const removed = [];
   const binDir = path.join(info.prefix, 'bin');
 
-  const cmd = path.join(binDir, 'vscode-mobile');
+  const cmd = path.join(binDir, 'thumbcode');
   if (inside(cmd, info.app)) rm(cmd);
 
   for (const d of [info.app + '.new', info.app + '.old', info.app]) if (fs.existsSync(d)) rm(d);
-  if (purge) { if (fs.existsSync(DATA_DIR)) rm(DATA_DIR); } else fs.rmSync(path.join(DATA_DIR, 'vscode-mobile.pid'), { force: true });
+  if (purge) { if (fs.existsSync(DATA_DIR)) rm(DATA_DIR); } else fs.rmSync(path.join(DATA_DIR, 'thumbcode.pid'), { force: true });
   return { removed, kept: purge ? null : DATA_DIR };
 }
 
@@ -436,7 +436,7 @@ async function handleApi(req, res, sub) {
 
   // Link that opens the import dialog (PCs have no ☰ menu).
   if (sub === 'import') {
-    return send(res, 200, '<!DOCTYPE html><meta charset="utf-8"><title>VS Code Mobile</title><script>sessionStorage.setItem("vscode-mobile-import","1");location.replace("/")</script>', 'text/html; charset=utf-8');
+    return send(res, 200, '<!DOCTYPE html><meta charset="utf-8"><title>Thumbcode</title><script>sessionStorage.setItem("thumbcode-import","1");location.replace("/")</script>', 'text/html; charset=utf-8');
   }
 
   if (!sub.startsWith('api/')) {
@@ -449,8 +449,8 @@ async function handleApi(req, res, sub) {
     return;
   }
 
-  if (req.method !== 'GET' && (req.headers['x-vscode-mobile'] !== '1' || !originOk(req))) {
-    return send(res, 403, { error: 'forbidden (cross-origin or missing x-vscode-mobile header)' });
+  if (req.method !== 'GET' && (req.headers['x-thumbcode'] !== '1' || !originOk(req))) {
+    return send(res, 403, { error: 'forbidden (cross-origin or missing x-thumbcode header)' });
   }
   try {
     if (sub === 'api/about') return send(res, 200, Object.assign(installInfo(), { update: updateInfo() }));
@@ -477,7 +477,7 @@ async function handleApi(req, res, sub) {
       if (updateJob && updateJob.running) return send(res, 409, { error: 'an update is already running' });
       const body = JSON.parse((await readBody(req)) || '{}');
       if (updateBlocker()) return send(res, 409, { error: 'update with ' + updateBlocker() });
-      if (body.target === 'vscode-mobile') updateApp(); else updateVSCode();
+      if (body.target === 'thumbcode') updateApp(); else updateVSCode();
       return send(res, 202, updateInfo());
     }
     if (sub === 'api/import' && req.method === 'GET') {
@@ -505,20 +505,20 @@ async function handleApi(req, res, sub) {
 }
 
 /* ------------------------------------------------------------------ */
-/* Updates: the bundled VS Code (checked daily) and VS Code Mobile itself  */
+/* Updates: the bundled VS Code (checked daily) and Thumbcode itself  */
 /* ------------------------------------------------------------------ */
 
-// VSCODE_MOBILE_UPDATE_CHECK=0 turns the daily check off. VSCODE_MOBILE_AUTO_UPDATE=1 (or
-// the switch in Mobile Settings) updates VS Code whenever VS Code Mobile starts,
+// THUMBCODE_UPDATE_CHECK=0 turns the daily check off. THUMBCODE_AUTO_UPDATE=1 (or
+// the switch in Mobile Settings) updates VS Code whenever Thumbcode starts,
 // before the editor opens, so no session is interrupted.
-const UPDATE_CHECK = process.env.VSCODE_MOBILE_UPDATE_CHECK !== '0';
-const PINNED = process.env.VSCODE_MOBILE_VSCODE_VERSION || '';
-const autoUpdateOn = () => (process.env.VSCODE_MOBILE_AUTO_UPDATE ? process.env.VSCODE_MOBILE_AUTO_UPDATE === '1' : !!state.autoUpdate);
+const UPDATE_CHECK = process.env.THUMBCODE_UPDATE_CHECK !== '0';
+const PINNED = process.env.THUMBCODE_VSCODE_VERSION || '';
+const autoUpdateOn = () => (process.env.THUMBCODE_AUTO_UPDATE ? process.env.THUMBCODE_AUTO_UPDATE === '1' : !!state.autoUpdate);
 let updateJob = null;
 const saved = state.update || {};
 let updateCheck = { latest: saved.latest || '', appLatest: saved.appLatest || '', appUrl: saved.appUrl || '', checkedAt: saved.checkedAt || 0, error: '' };
-// Where VS Code Mobile releases are published (owner/repo on GitHub).
-const VSCODE_MOBILE_GITHUB = process.env.VSCODE_MOBILE_GITHUB || 'Anirban-dev/vs-code-mobile';
+// Where Thumbcode releases are published (owner/repo on GitHub).
+const THUMBCODE_GITHUB = process.env.THUMBCODE_GITHUB || 'Anirban-dev/thumbcode';
 
 const plainVersion = (v) => String(v || '').replace(/^openvscode-server-/, '').replace(/^v/, '');
 function newer(a, b) { // is a newer than b?
@@ -529,7 +529,7 @@ function newer(a, b) { // is a newer than b?
 
 async function latestRelease(repo) {
   const r = await fetch(`https://api.github.com/repos/${repo}/releases/latest`, {
-    headers: { accept: 'application/vnd.github+json', 'user-agent': 'VS Code Mobile' }, signal: AbortSignal.timeout(15_000),
+    headers: { accept: 'application/vnd.github+json', 'user-agent': 'Thumbcode' }, signal: AbortSignal.timeout(15_000),
   });
   if (r.status === 404) return null; // no release published yet
   if (!r.ok) throw new Error(`GitHub answered ${r.status} for ${repo}`);
@@ -537,9 +537,9 @@ async function latestRelease(repo) {
 }
 
 // One check covers both: the newest openvscode-server (VS Code) and the
-// newest VS Code Mobile release (which also brings the VS Code it was tested with).
+// newest Thumbcode release (which also brings the VS Code it was tested with).
 async function checkUpdate() {
-  const [vs, pc] = await Promise.allSettled([latestRelease('gitpod-io/openvscode-server'), latestRelease(VSCODE_MOBILE_GITHUB)]);
+  const [vs, pc] = await Promise.allSettled([latestRelease('gitpod-io/openvscode-server'), latestRelease(THUMBCODE_GITHUB)]);
   const errors = [];
   if (vs.status === 'fulfilled' && vs.value) updateCheck.latest = plainVersion(vs.value.tag_name);
   else if (vs.status === 'rejected') errors.push(vs.reason.message);
@@ -558,7 +558,7 @@ async function checkUpdate() {
 // runs as an unprivileged user; updates come with a new image) or in a
 // read-only install. Then the UI says how to update instead of offering it.
 function updateBlocker() {
-  if (process.env.VSCODE_MOBILE_UPDATE_VIA) return process.env.VSCODE_MOBILE_UPDATE_VIA;
+  if (process.env.THUMBCODE_UPDATE_VIA) return process.env.THUMBCODE_UPDATE_VIA;
   try { fs.accessSync(VSCODE_DIR, fs.constants.W_OK); fs.accessSync(path.dirname(VSCODE_DIR), fs.constants.W_OK); return ''; }
   catch { return `make ${path.dirname(VSCODE_DIR)} writable for this user, or update as its owner`; }
 }
@@ -569,7 +569,7 @@ function updateInfo() {
   return {
     current, latest: updateCheck.latest, checkedAt: updateCheck.checkedAt, error: updateCheck.error,
     available: !PINNED && !!updateCheck.latest && newer(updateCheck.latest, current),
-    pinned: PINNED, autoUpdate: autoUpdateOn(), updateVia: updateBlocker(), autoUpdateFromEnv: !!process.env.VSCODE_MOBILE_AUTO_UPDATE, checks: UPDATE_CHECK,
+    pinned: PINNED, autoUpdate: autoUpdateOn(), updateVia: updateBlocker(), autoUpdateFromEnv: !!process.env.THUMBCODE_AUTO_UPDATE, checks: UPDATE_CHECK,
     installed: info.installed, appVersion: info.version,
     appLatest: updateCheck.appLatest, appUrl: updateCheck.appUrl,
     appAvailable: !!updateCheck.appLatest && newer(updateCheck.appLatest, info.version),
@@ -605,20 +605,20 @@ async function updateVSCode() {
   await checkUpdate();
 }
 
-// An installed copy re-runs its installer (`vscode-mobile update`), which stops
-// VS Code Mobile, replaces it and starts it again. It runs detached, so it
+// An installed copy re-runs its installer (`thumbcode update`), which stops
+// Thumbcode, replaces it and starts it again. It runs detached, so it
 // outlives this process; its output goes to <data>/update.log.
 function updateApp() {
   const info = installInfo();
   if (!info.installed) {
-    updateJob = { target: 'vscode-mobile', running: false, ok: false, log: ['Running from a source folder: update it with git pull (or copy the new files), then restart.'] };
+    updateJob = { target: 'thumbcode', running: false, ok: false, log: ['Running from a source folder: update it with git pull (or copy the new files), then restart.'] };
     return;
   }
   const logFile = path.join(DATA_DIR, 'update.log');
   const fd = fs.openSync(logFile, 'w');
-  const p = spawn('bash', [path.join(info.app, 'bin', 'vscode-mobile'), 'update'], { detached: true, stdio: ['ignore', fd, fd] });
+  const p = spawn('bash', [path.join(info.app, 'bin', 'thumbcode'), 'update'], { detached: true, stdio: ['ignore', fd, fd] });
   p.unref(); fs.closeSync(fd);
-  updateJob = { target: 'vscode-mobile', running: true, ok: false, log: [`Updating VS Code Mobile (log: ${logFile}). It restarts by itself; this page reconnects.`] };
+  updateJob = { target: 'thumbcode', running: true, ok: false, log: [`Updating Thumbcode (log: ${logFile}). It restarts by itself; this page reconnects.`] };
 }
 
 if (require.main === module && !process.argv.some((a) => a === '--import' || a === '--uninstall') && UPDATE_CHECK) {
@@ -666,7 +666,7 @@ function startImport(src, what) {
 // scripts/patch-webview.js changes.
 const WEBVIEW_ALIAS = /^\/__webview-\d+(\/[^?#]*\/webview\/browser\/pre\/.*)$/;
 
-// The port from a port subdomain (VSCODE_MOBILE_PROXY_DOMAIN), if the request is for one.
+// The port from a port subdomain (THUMBCODE_PROXY_DOMAIN), if the request is for one.
 function domainPort(req) {
   if (!PROXY_DOMAIN_RES.length) return 0;
   const host = String(req.headers.host || '').toLowerCase().replace(/:\d+$/, '');
@@ -749,7 +749,7 @@ function proxyHttp(req, res, target) {
     try { res.writeHead(up.statusCode, up.statusMessage, h); } catch (e) {
       // a header Node refuses to forward (some dev servers send invalid ones)
       up.resume();
-      return send(res, 502, `VS Code Mobile: invalid response from port ${target.port} (${e.message})`, 'text/plain');
+      return send(res, 502, `Thumbcode: invalid response from port ${target.port} (${e.message})`, 'text/plain');
     }
     up.pipe(res);
   });
@@ -758,11 +758,11 @@ function proxyHttp(req, res, target) {
   upstream.on('error', (e) => {
     if (res.headersSent) return res.destroy();
     if (target.kind === 'dev') {
-      return send(res, 502, `VS Code Mobile: nothing is listening on port ${target.port} (${e.code || e.message}).\n` +
+      return send(res, 502, `Thumbcode: nothing is listening on port ${target.port} (${e.code || e.message}).\n` +
         `Start your dev server on 127.0.0.1:${target.port} or 0.0.0.0:${target.port}.\n`, 'text/plain; charset=utf-8');
     }
     if (maybePage) send(res, 503, startingPage(), 'text/html; charset=utf-8');
-    else send(res, 502, `VS Code Mobile: VS Code server unavailable (${e.message})`, 'text/plain');
+    else send(res, 502, `Thumbcode: VS Code server unavailable (${e.message})`, 'text/plain');
   });
   req.pipe(upstream);
 }
@@ -816,7 +816,7 @@ const server = http.createServer((req, res) => {
     return;
   }
   if (!/^(GET|HEAD|OPTIONS)$/.test(req.method) && !originOk(req)) {
-    return send(res, 403, 'VS Code Mobile: cross-origin request refused', 'text/plain');
+    return send(res, 403, 'Thumbcode: cross-origin request refused', 'text/plain');
   }
 
   const target = route(req);
@@ -858,18 +858,18 @@ server.on('clientError', (err, socket) => {
 
 async function main() {
   if (HOST !== '127.0.0.1' && HOST !== 'localhost' && HOST !== '::1') {
-    log(`NOTE: listening on ${HOST}. VS Code Mobile has no login: make sure only an authenticating proxy can reach port ${PORT}.`);
+    log(`NOTE: listening on ${HOST}. Thumbcode has no login: make sure only an authenticating proxy can reach port ${PORT}.`);
   }
   server.on('error', (e) => {
     if (e.code === 'EADDRINUSE') {
-      console.error(`VS Code Mobile: port ${PORT} is already in use (is ${DEV ? 'the dev instance' : 'VS Code Mobile'} already running?)`);
+      console.error(`Thumbcode: port ${PORT} is already in use (is ${DEV ? 'the dev instance' : 'Thumbcode'} already running?)`);
       process.exit(1);
     }
-    console.error('VS Code Mobile: cannot listen:', e.message);
+    console.error('Thumbcode: cannot listen:', e.message);
     process.exit(1);
   });
   server.listen(PORT, HOST, () => {
-    log(`VS Code Mobile${DEV ? ' [dev]' : ''} on http://${HOST}:${PORT}`);
+    log(`Thumbcode${DEV ? ' [dev]' : ''} on http://${HOST}:${PORT}`);
     log(`data: ${DATA_DIR}`);
     if (PROXY_DOMAINS.length) log(`port subdomains: ${PROXY_DOMAINS.join(', ')}`);
   });
@@ -885,34 +885,34 @@ async function main() {
 
 if (require.main === module) {
   if (process.argv.includes('--import')) {
-    // vscode-mobile import [source|folder] [--only settings,keybindings,snippets,extensions]
+    // thumbcode import [source|folder] [--only settings,keybindings,snippets,extensions]
     const args = process.argv.slice(process.argv.indexOf('--import') + 1);
     const only = args.includes('--only') ? String(args[args.indexOf('--only') + 1] || '').split(',') : null;
     const what = only ? Object.fromEntries(['settings', 'keybindings', 'snippets', 'extensions'].map((k) => [k, only.includes(k)])) : {};
     const name = args.find((a, i) => !a.startsWith('--') && args[i - 1] !== '--only');
     if (!name) {
       const found = importer.findSources(DATA_DIR);
-      if (!found.length) console.log('No other editor data found. Give a folder: vscode-mobile import ~/path/to/data');
+      if (!found.length) console.log('No other editor data found. Give a folder: thumbcode import ~/path/to/data');
       for (const f of found) {
         console.log(`  ${f.id.padEnd(18)} ${f.name}: ${f.settings} settings, ${f.keybindings} keybindings, ${f.snippets} snippet files, ${f.extensions.length} extensions`);
         console.log(`  ${''.padEnd(18)} ${f.user || f.ext}`);
       }
-      if (found.length) console.log('\nImport with: vscode-mobile import <name>   (then reload the VS Code Mobile tab)');
+      if (found.length) console.log('\nImport with: thumbcode import <name>   (then reload the Thumbcode tab)');
     } else {
       let src;
-      try { src = importer.resolveSource(DATA_DIR, name); } catch (e) { console.error('VS Code Mobile: ' + e.message); process.exit(1); }
+      try { src = importer.resolveSource(DATA_DIR, name); } catch (e) { console.error('Thumbcode: ' + e.message); process.exit(1); }
       importer.runImport(src, importOptions(what), (l) => console.log('  ' + l))
         .then(() => { state.importPrompt = 'done'; saveState(); })
-        .catch((e) => { console.error('VS Code Mobile: ' + e.message); process.exit(1); });
+        .catch((e) => { console.error('Thumbcode: ' + e.message); process.exit(1); });
     }
   } else if (process.argv.includes('--uninstall')) {
-    // used by `vscode-mobile uninstall` when the UI isn't reachable
+    // used by `thumbcode uninstall` when the UI isn't reachable
     try {
       const { removed, kept } = uninstallFiles(process.argv.includes('--purge'));
       for (const p of removed) console.log('  removed ' + p);
       if (kept) console.log('  kept your settings & extensions in ' + kept);
-      console.log('VS Code Mobile is uninstalled.');
-    } catch (e) { console.error('VS Code Mobile: ' + e.message); process.exit(1); }
+      console.log('Thumbcode is uninstalled.');
+    } catch (e) { console.error('Thumbcode: ' + e.message); process.exit(1); }
   } else main();
 }
 

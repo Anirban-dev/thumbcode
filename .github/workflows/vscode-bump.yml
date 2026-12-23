@@ -42,7 +42,7 @@ jobs:
         run: |
           echo "${{ steps.v.outputs.latest }}" > VSCODE_VERSION
           bash scripts/build-dist.sh x64
-          bash scripts/smoke-test.sh dist/vs-code-mobile-linux-x64.tar.gz
+          bash scripts/smoke-test.sh dist/thumbcode-linux-x64.tar.gz
           rm -rf dist
       - uses: peter-evans/create-pull-request@v7
         if: steps.v.outputs.bump == 'true'

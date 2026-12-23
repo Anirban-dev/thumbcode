@@ -1,9 +1,9 @@
 # Push a tag vX.Y.Z (matching package.json) and this publishes everything:
-#   - GitHub Release with vs-code-mobile-linux-{x64,arm64,armhf}.tar.gz,
+#   - GitHub Release with thumbcode-linux-{x64,arm64,armhf}.tar.gz,
 #     SHA256SUMS and install.sh (what `curl … install.sh | bash` downloads)
 #   - Docker images on GHCR, amd64 + arm64:
-#       ghcr.io/<owner>/vscode-mobile:latest  :X.Y.Z  :X.Y          (slim)
-#       ghcr.io/<owner>/vscode-mobile:full    :X.Y.Z-full  :X.Y-full (fat dev box)
+#       ghcr.io/<owner>/thumbcode:latest  :X.Y.Z  :X.Y          (slim)
+#       ghcr.io/<owner>/thumbcode:full    :X.Y.Z-full  :X.Y-full (fat dev box)
 # A tag with a "-" (v1.2.0-rc.1) makes a pre-release and leaves :latest/:full alone.
 # Easiest way to cut one: scripts/release.sh 1.2.0
 name: Release
@@ -52,7 +52,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: bash scripts/build-dist.sh x64 arm64 armhf
       - name: Smoke test (x64)
-        run: bash scripts/smoke-test.sh dist/vs-code-mobile-linux-x64.tar.gz
+        run: bash scripts/smoke-test.sh dist/thumbcode-linux-x64.tar.gz
       - uses: actions/upload-artifact@v4
         with:
           name: dist
@@ -80,7 +80,7 @@ jobs:
           cat > notes.md <<NOTES
           **Install or update** (Linux x64 / arm64 / armhf, no Node.js needed):
           \`\`\`sh
-          curl -fsSL https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/install.sh | VSCODE_MOBILE_VERSION=${TAG} bash
+          curl -fsSL https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/install.sh | THUMBCODE_VERSION=${TAG} bash
           \`\`\`
           **Docker:** \`ghcr.io/${GITHUB_REPOSITORY,,}:${{ needs.bundles.outputs.version }}\` (slim) or \`:${{ needs.bundles.outputs.version }}-full\` (dev tools included).
 
@@ -94,9 +94,9 @@ jobs:
           generate_release_notes: true
           fail_on_unmatched_files: true
           files: |
-            dist/vs-code-mobile-linux-x64.tar.gz
-            dist/vs-code-mobile-linux-arm64.tar.gz
-            dist/vs-code-mobile-linux-armhf.tar.gz
+            dist/thumbcode-linux-x64.tar.gz
+            dist/thumbcode-linux-arm64.tar.gz
+            dist/thumbcode-linux-armhf.tar.gz
             dist/SHA256SUMS
             install.sh
 
@@ -135,7 +135,7 @@ jobs:
             type=semver,pattern={{major}}.{{minor}},value=${{ env.TAG }}
             type=raw,value=${{ matrix.target == 'full' && 'full' || 'latest' }},suffix=,enable=${{ needs.bundles.outputs.prerelease != 'true' }}
           labels: |
-            org.opencontainers.image.title=VS Code Mobile${{ matrix.target == 'full' && ' (full)' || '' }}
+            org.opencontainers.image.title=Thumbcode${{ matrix.target == 'full' && ' (full)' || '' }}
             org.opencontainers.image.description=Mobile-first VS Code in the browser (openvscode-server)
       - uses: docker/build-push-action@v6
         with:

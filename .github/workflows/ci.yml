@@ -1,6 +1,6 @@
 # Every push and pull request: static checks, an end-to-end test of a real
 # release bundle, and a Docker build of both images. Pushes to main also
-# publish ghcr.io/<owner>/vscode-mobile:edge and :edge-full (untested builds of
+# publish ghcr.io/<owner>/thumbcode:edge and :edge-full (untested builds of
 # main; releases get :latest and :full, see release.yml).
 name: CI
 
@@ -34,7 +34,7 @@ jobs:
           done
       - name: Shell syntax
         run: |
-          for f in install.sh bin/vscode-mobile scripts/*.sh; do bash -n "$f" || exit 1; done
+          for f in install.sh bin/thumbcode scripts/*.sh; do bash -n "$f" || exit 1; done
           sh -n scripts/docker-entrypoint.sh
       - name: JSON files parse
         run: |
@@ -51,7 +51,7 @@ jobs:
       - name: Compose files
         run: |
           docker compose -f deploy/docker-compose.yml config -q
-          DOMAIN=x ACME_EMAIL=y VSCODE_MOBILE_BASIC_AUTH=z docker compose -f deploy/docker-compose.traefik.yml config -q
+          DOMAIN=x ACME_EMAIL=y THUMBCODE_BASIC_AUTH=z docker compose -f deploy/docker-compose.traefik.yml config -q
 
   smoke:
     name: Bundle + smoke test
@@ -64,10 +64,10 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: bash scripts/build-dist.sh x64
       - name: Install, start, use, uninstall
-        run: bash scripts/smoke-test.sh dist/vs-code-mobile-linux-x64.tar.gz
+        run: bash scripts/smoke-test.sh dist/thumbcode-linux-x64.tar.gz
       - name: Server log on failure
         if: failure()
-        run: find /tmp -path '*vscode-mobile*' -name '*.log' -exec tail -n 80 {} + 2>/dev/null || true
+        run: find /tmp -path '*thumbcode*' -name '*.log' -exec tail -n 80 {} + 2>/dev/null || true
 
   docker:
     name: Docker (${{ matrix.target }})
@@ -102,7 +102,7 @@ jobs:
           context: .
           target: ${{ matrix.target }}
           load: true
-          tags: vscode-mobile-test:${{ matrix.target }}
+          tags: thumbcode-test:${{ matrix.target }}
           secrets: github_token=${{ secrets.GITHUB_TOKEN }}
           cache-from: type=gha,scope=${{ matrix.target }}
           cache-to: type=gha,mode=max,scope=${{ matrix.target }}
@@ -110,9 +110,9 @@ jobs:
         run: |
           mkdir -p ws && echo hi > ws/hello.txt
           docker run -d --name pc -p 127.0.0.1:41739:41739 -e PUID=$(id -u) -e PGID=$(id -g) \
-            -v "$PWD/ws":/workspace vscode-mobile-test:${{ matrix.target }}
-          for i in $(seq 1 60); do curl -fsS http://127.0.0.1:41739/__vscode-mobile/health && break; sleep 2; done
-          curl -fsS http://127.0.0.1:41739/__vscode-mobile/health
+            -v "$PWD/ws":/workspace thumbcode-test:${{ matrix.target }}
+          for i in $(seq 1 60); do curl -fsS http://127.0.0.1:41739/__thumbcode/health && break; sleep 2; done
+          curl -fsS http://127.0.0.1:41739/__thumbcode/health
           curl -fsSL -H 'accept: text/html' http://127.0.0.1:41739/ | grep -q mobile.js
           docker exec pc sh -c 'id node; ls -ln /workspace'
           [ "$(docker exec -u node pc stat -c %u /workspace/hello.txt)" = "$(id -u)" ]

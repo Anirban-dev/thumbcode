@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Downloads openvscode-server (open-source VS Code server, MIT, by Gitpod).
-# It ships its own Node.js runtime (<dest>/node), which VS Code Mobile also runs
+# It ships its own Node.js runtime (<dest>/node), which Thumbcode also runs
 # on, so nothing else needs to be installed. Needs only bash, curl/wget, tar.
 #
 #   scripts/fetch-vscode.sh [dest] [--force]
-#   VSCODE_MOBILE_VSCODE_VERSION=v1.109.5 scripts/fetch-vscode.sh     # pin a version
-#   VSCODE_MOBILE_ARCH=arm64 scripts/fetch-vscode.sh dest               # another CPU (release builds)
+#   THUMBCODE_VSCODE_VERSION=v1.109.5 scripts/fetch-vscode.sh     # pin a version
+#   THUMBCODE_ARCH=arm64 scripts/fetch-vscode.sh dest               # another CPU (release builds)
 # Release builds and Docker images use the version in VSCODE_VERSION.
 set -euo pipefail
 
@@ -21,20 +21,20 @@ fetch() {
   if command -v curl >/dev/null; then curl -fsSL ${auth[@]+"${auth[@]}"} "$@"; else wget -qO- "$@"; fi
 }
 
-[ -n "${VSCODE_MOBILE_ARCH:-}" ] || [ "$(uname -s)" = Linux ] || { echo "openvscode-server has Linux builds only" >&2; exit 1; }
-case "${VSCODE_MOBILE_ARCH:-$(uname -m)}" in
+[ -n "${THUMBCODE_ARCH:-}" ] || [ "$(uname -s)" = Linux ] || { echo "openvscode-server has Linux builds only" >&2; exit 1; }
+case "${THUMBCODE_ARCH:-$(uname -m)}" in
   x86_64|amd64) ARCH=x64 ;; aarch64|arm64) ARCH=arm64 ;; armv7l|armv7*) ARCH=armhf ;;
   armhf) ARCH=armhf ;; x64) ARCH=x64 ;;
-  *) echo "unsupported CPU: ${VSCODE_MOBILE_ARCH:-$(uname -m)}" >&2; exit 1 ;;
+  *) echo "unsupported CPU: ${THUMBCODE_ARCH:-$(uname -m)}" >&2; exit 1 ;;
 esac
 
-if [ -n "${VSCODE_MOBILE_VSCODE_VERSION:-}" ]; then
-  api="https://api.github.com/repos/gitpod-io/openvscode-server/releases/tags/openvscode-server-${VSCODE_MOBILE_VSCODE_VERSION}"
+if [ -n "${THUMBCODE_VSCODE_VERSION:-}" ]; then
+  api="https://api.github.com/repos/gitpod-io/openvscode-server/releases/tags/openvscode-server-${THUMBCODE_VSCODE_VERSION}"
 else
   api="https://api.github.com/repos/gitpod-io/openvscode-server/releases/latest"
 fi
 
-current="$(cat "$DEST/.vscode-mobile-version" 2>/dev/null || true)"
+current="$(cat "$DEST/.thumbcode-version" 2>/dev/null || true)"
 if ! rel="$(fetch -H 'accept: application/vnd.github+json' "$api" 2>/dev/null)"; then
   if [ -n "$current" ] && [ -x "$DEST/node" ]; then
     echo "Could not check for updates; keeping openvscode-server $current"; exit 0
@@ -55,7 +55,7 @@ STAGE="$DEST.staging"
 rm -rf "$STAGE"; mkdir -p "$STAGE"
 trap 'rm -rf "$STAGE"' EXIT
 fetch "$url" | tar -xz -C "$STAGE" --strip-components=1
-echo "$version" > "$STAGE/.vscode-mobile-version"
+echo "$version" > "$STAGE/.thumbcode-version"
 # Serve webviews from this server instead of Microsoft's CDN (uses the bundled node).
 # (A build for another CPU can't run here: then any local node does it.)
 NODE="$STAGE/node"

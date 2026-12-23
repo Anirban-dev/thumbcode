@@ -1,8 +1,8 @@
 /*
- * Patches VS Code's webview frame (pre/index.html) for VS Code Mobile:
+ * Patches VS Code's webview frame (pre/index.html) for Thumbcode:
  *
  * 1. Same-host webviews. Webviews (Markdown preview, extension panels...)
- *    load from VS Code Mobile itself instead of Microsoft's CDN (*.vscode-cdn.net).
+ *    load from Thumbcode itself instead of Microsoft's CDN (*.vscode-cdn.net).
  *    Stock VS Code only accepts a frame whose hostname is a hash of the
  *    editor's origin; we add code-server's exception: a frame on the same host
  *    as the editor is accepted too.
@@ -25,13 +25,13 @@ const crypto = require('crypto');
 
 const PATCHES = [
   {
-    mark: '/* vscode-mobile: same-host webviews */',
+    mark: '/* thumbcode: same-host webviews */',
     anchor: 'const hostname = location.hostname;',
     apply: (s, p) => s.replace(p.anchor, `${p.anchor}\n\t\t\t\t${p.mark}\n` +
       '\t\t\t\tif (parentOrigin && new URL(parentOrigin).hostname === hostname) { return start(parentOrigin); }'),
   },
   {
-    mark: '/* vscode-mobile: classic service worker */',
+    mark: '/* thumbcode: classic service worker */',
     anchor: "navigator.serviceWorker.register(swPath, { type: 'module' })",
     apply: (s, p) => s.replace(p.anchor, `${p.mark} navigator.serviceWorker.register(swPath)`),
   },

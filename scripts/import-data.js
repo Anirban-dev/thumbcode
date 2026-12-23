@@ -2,11 +2,11 @@
 // Import settings, keybindings, snippets and extensions from another editor on
 // this machine (code-server, VS Code / VS Code Server, Cursor, VSCodium, …),
 // like Cursor's "Import from VS Code". Used by server.js (the first-start
-// prompt and Import… in the menu) and by `vscode-mobile import`.
+// prompt and Import… in the menu) and by `thumbcode import`.
 //
-// Nothing is ever changed in the source. In VS Code Mobile's own data:
+// Nothing is ever changed in the source. In Thumbcode's own data:
 // - settings: keys from the source are added; a key you already set here is
-//   kept. The old file is saved as settings.json.vscode-mobile-bak.
+//   kept. The old file is saved as settings.json.thumbcode-bak.
 // - keybindings: entries not already present are appended (backup the same way).
 // - snippets, user tasks.json, mcp.json, prompts: files you don't have are copied.
 // - extensions: each one is copied if it runs here (same CPU/OS build, needs
@@ -49,12 +49,12 @@ function readJsonc(file) {
 }
 function writeAtomic(file, text) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = `${file}.vscode-mobile-tmp-${process.pid}`;
+  const tmp = `${file}.thumbcode-tmp-${process.pid}`;
   fs.writeFileSync(tmp, text);
   fs.renameSync(tmp, file);
 }
 function backup(file) {
-  if (fs.existsSync(file)) fs.copyFileSync(file, file + '.vscode-mobile-bak');
+  if (fs.existsSync(file)) fs.copyFileSync(file, file + '.thumbcode-bak');
 }
 
 /* ---------------- where other editors keep their data ---------------- */
@@ -88,11 +88,11 @@ function candidates(ownDataDir) {
     ['windsurf-server', 'Windsurf Server', path.join(home, '.windsurf-server', 'data', 'User'), path.join(home, '.windsurf-server', 'extensions')],
     ['openvscode-server', 'OpenVSCode Server', path.join(home, '.openvscode-server', 'data', 'User'), path.join(home, '.openvscode-server', 'extensions')],
   ];
-  // The other VS Code Mobile (npm start vs npm run dev keep separate data).
-  for (const other of ['vscode-mobile', 'vscode-mobile-dev']) {
+  // The other Thumbcode (npm start vs npm run dev keep separate data).
+  for (const other of ['thumbcode', 'thumbcode-dev']) {
     const d = path.join(xdgData, other);
     if (path.resolve(d) !== path.resolve(ownDataDir)) {
-      list.push([other, other === 'vscode-mobile' ? 'VS Code Mobile' : 'VS Code Mobile (dev)', path.join(d, 'vscode', 'data', 'User'), path.join(d, 'extensions')]);
+      list.push([other, other === 'thumbcode' ? 'Thumbcode' : 'Thumbcode (dev)', path.join(d, 'vscode', 'data', 'User'), path.join(d, 'extensions')]);
     }
   }
   return list;
@@ -286,7 +286,7 @@ async function importExtensions(src, opts, log) {
     try {
       if (!fs.existsSync(to)) {
         fs.mkdirSync(opts.extensionsDir, { recursive: true });
-        const tmp = to + '.vscode-mobile-tmp';
+        const tmp = to + '.thumbcode-tmp';
         fs.rmSync(tmp, { recursive: true, force: true });
         await fs.promises.cp(e.folder, tmp, { recursive: true, verbatimSymlinks: true });
         fs.renameSync(tmp, to);

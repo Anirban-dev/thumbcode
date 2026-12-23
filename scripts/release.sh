@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Cuts a VS Code Mobile release: sets the version in package.json, runs the
+# Cuts a Thumbcode release: sets the version in package.json, runs the
 # quick checks, commits and tags vX.Y.Z. Pushing the tag starts
 # .github/workflows/release.yml, which builds the bundles and the Docker
 # images and publishes the GitHub Release.
@@ -17,14 +17,14 @@ git rev-parse -q --verify "refs/tags/v$v" >/dev/null && { echo "tag v$v already 
 
 node=node; command -v node >/dev/null || node=vendor/openvscode-server/node
 for f in server.js scripts/*.js public/*.js vscode-extension/*.js; do "$node" --check "$f"; done
-for f in install.sh bin/vscode-mobile scripts/*.sh; do bash -n "$f"; done
+for f in install.sh bin/thumbcode scripts/*.sh; do bash -n "$f"; done
 python3 scripts/check-docs.py
 
 sed -i -E "0,/\"version\": *\"[^\"]*\"/s//\"version\": \"$v\"/" package.json
 grep -q "\"version\": \"$v\"" package.json || { echo "could not set the version in package.json" >&2; exit 1; }
 git add package.json
 git diff --cached --quiet || git commit -m "Release v$v"   # (already at v$v: tag as is)
-git tag -a "v$v" -m "VS Code Mobile v$v (VS Code $(cat VSCODE_VERSION))"
+git tag -a "v$v" -m "Thumbcode v$v (VS Code $(cat VSCODE_VERSION))"
 echo "Tagged v$v (VS Code $(cat VSCODE_VERSION))."
 if [ "${2:-}" = --push ]; then
   git push origin HEAD "v$v"

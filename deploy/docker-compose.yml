@@ -1,22 +1,22 @@
 # Plain container. Port 41739 is published on 127.0.0.1 only, because
-# VS Code Mobile has no login: put an authenticating proxy in front (see
+# Thumbcode has no login: put an authenticating proxy in front (see
 # docker-compose.traefik.yml) or reach it through an SSH tunnel.
 #
 #   docker compose up -d                          start
 #   docker compose pull && docker compose up -d   update to the newest release
 services:
-  vscode-mobile:
+  thumbcode:
     # Prebuilt image (amd64 + arm64). Use :full for the "fat" dev box with
     # python, build tools, node/npm, ripgrep, sudo... Pin a version with :1.2.3
-    image: ghcr.io/anirban-dev/vs-code-mobile:${VSCODE_MOBILE_TAG:-latest}
+    image: ghcr.io/anirban-dev/thumbcode:${THUMBCODE_TAG:-latest}
     # Or build it here from the source checkout instead:
     # build: { context: .., target: slim }   # or target: full
-    container_name: vscode-mobile
+    container_name: thumbcode
     restart: unless-stopped
     ports:
       - "127.0.0.1:41739:41739"
     volumes:
-      - vscode-mobile-data:/home/node/.vscode-mobile   # settings, extensions
+      - thumbcode-data:/home/node/.thumbcode   # settings, extensions
       - ./workspace:/workspace                   # your projects
     environment:
       - PUID=${PUID:-1000}   # `id -u` of the owner of ./workspace
@@ -24,4 +24,4 @@ services:
       - TZ=UTC
 
 volumes:
-  vscode-mobile-data:
+  thumbcode-data:

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Checks the links between VS Code Mobile's docs: every relative link in the
+"""Checks the links between Thumbcode's docs: every relative link in the
 Markdown files (and llms.txt) must point at a file that exists, and every
 #anchor at a heading in that file.  Used by CI; run it after editing docs:
 
@@ -11,7 +11,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SKIP = {'node_modules', 'vendor', 'dist', '.git'}
 LINK = re.compile(r'(?<!!)\[[^\]]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)')
 FENCE = re.compile(r'^\s*(```|~~~)')
-GITHUB_BLOB = re.compile(r'^https://github\.com/Anirban-dev/vs-code-mobile/(?:blob|tree)/main/(.+)$')
+GITHUB_BLOB = re.compile(r'^https://github\.com/Anirban-dev/thumbcode/(?:blob|tree)/main/(.+)$')
 
 
 def slug(heading):

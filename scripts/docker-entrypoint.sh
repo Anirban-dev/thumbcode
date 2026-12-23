@@ -7,7 +7,7 @@
 # 2. Fix ownership of the home folder and the data volume (they may have been
 #    created by an older image or with a different PUID).
 set -e
-DATA="${VSCODE_MOBILE_DATA_DIR:-/home/node/.vscode-mobile}"
+DATA="${THUMBCODE_DATA_DIR:-/home/node/.thumbcode}"
 
 if [ "$(id -u)" = 0 ]; then
   ws_uid="$(stat -c %u /workspace 2>/dev/null || echo 0)"
@@ -15,18 +15,18 @@ if [ "$(id -u)" = 0 ]; then
   if [ -z "${PUID:-}" ] && [ "$ws_uid" != 0 ]; then PUID="$ws_uid"; fi
   if [ -z "${PGID:-}" ] && [ "$ws_gid" != 0 ]; then PGID="$ws_gid"; fi
   if [ -n "${PGID:-}" ] && [ "$PGID" != "$(id -g node)" ]; then
-    echo "vscode-mobile: node gid -> $PGID"
+    echo "thumbcode: node gid -> $PGID"
     groupmod -o -g "$PGID" node
   fi
   if [ -n "${PUID:-}" ] && [ "$PUID" != "$(id -u node)" ]; then
-    echo "vscode-mobile: node uid -> $PUID"
+    echo "thumbcode: node uid -> $PUID"
     usermod -o -u "$PUID" node
   fi
 
   mkdir -p "$DATA"
   for d in /home/node "$DATA"; do
     if [ "$(stat -c %u:%g "$d")" != "$(id -u node):$(id -g node)" ]; then
-      echo "vscode-mobile: fixing ownership of $d"
+      echo "thumbcode: fixing ownership of $d"
       chown -R node:node "$d"
     fi
   done

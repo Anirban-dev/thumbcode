@@ -1,24 +1,24 @@
 'use strict';
-// VS Code Mobile's built-in extension. server.js copies it into the bundled VS
+// Thumbcode's built-in extension. server.js copies it into the bundled VS
 // Code's extensions/ folder on every start, so it can't be uninstalled and
 // survives `npm run update-vscode`.
 //
 // - Markdown "Preview in This Tab" / "Show Source in This Tab" buttons in the
-//   editor title (vscodeMobile.markdownPreviewInSameTab, on by default on phones)
+//   editor title (thumbcode.markdownPreviewInSameTab, on by default on phones)
 // Command Palette commands (they work on PCs too, which have no ☰ menu):
-// - "VS Code Mobile: Import Settings & Extensions from VS Code, code-server, Cursor…"
-// - "VS Code Mobile: Check for Updates…"
-// Both drive VS Code Mobile's own API (scripts/import-data.js, the updater in
+// - "Thumbcode: Import Settings & Extensions from VS Code, code-server, Cursor…"
+// - "Thumbcode: Check for Updates…"
+// Both drive Thumbcode's own API (scripts/import-data.js, the updater in
 // server.js), the same as the dialogs in the web page.
 
 const vscode = require('vscode');
 
-// VS Code Mobile passes its own address in the environment (see startVSCode).
-const BASE = (process.env.VSCODE_MOBILE_INTERNAL_URL || '').replace(/\/$/, '') + '/__vscode-mobile/';
+// Thumbcode passes its own address in the environment (see startVSCode).
+const BASE = (process.env.THUMBCODE_INTERNAL_URL || '').replace(/\/$/, '') + '/__thumbcode/';
 
 async function api(p, body) {
   const r = await fetch(BASE + p, body === undefined ? {} : {
-    method: 'POST', headers: { 'content-type': 'application/json', 'x-vscode-mobile': '1' }, body: JSON.stringify(body),
+    method: 'POST', headers: { 'content-type': 'application/json', 'x-thumbcode': '1' }, body: JSON.stringify(body),
   });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error || `${r.status} ${r.statusText}`);
@@ -37,14 +37,14 @@ async function pickSource() {
   const items = sources.map((s) => ({ label: s.name, description: summary(s), detail: s.user || s.ext, source: s, value: s.id }));
   items.push({ label: '$(folder) Another folder…', description: 'a data, User or extensions folder', value: '' });
   const pick = await vscode.window.showQuickPick(items, {
-    title: 'Import into VS Code Mobile: from which editor?',
+    title: 'Import into Thumbcode: from which editor?',
     placeHolder: sources.length ? 'The other editor is not changed' : 'No other editor found on this machine. Pick "Another folder…"',
     ignoreFocusOut: true,
   });
   if (!pick) return null;
   if (pick.value) return pick.source;
   const folder = await vscode.window.showInputBox({
-    title: 'Import into VS Code Mobile: folder', prompt: 'e.g. ~/.local/share/code-server or ~/.vscode-server', ignoreFocusOut: true,
+    title: 'Import into Thumbcode: folder', prompt: 'e.g. ~/.local/share/code-server or ~/.vscode-server', ignoreFocusOut: true,
   });
   if (!folder) return null;
   const r = await api('api/import?path=' + encodeURIComponent(folder.trim()));
@@ -89,8 +89,8 @@ async function runImport(output) {
 }
 
 async function checkForUpdates(output) {
-  const u = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: 'VS Code Mobile: checking for updates…' }, () => api('api/update/check', {}));
-  const pcNote = u.appAvailable ? ` VS Code Mobile ${u.appLatest} is out (you have ${u.appVersion}).` : '';
+  const u = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: 'Thumbcode: checking for updates…' }, () => api('api/update/check', {}));
+  const pcNote = u.appAvailable ? ` Thumbcode ${u.appLatest} is out (you have ${u.appVersion}).` : '';
   if (u.updateVia) {
     vscode.window.showInformationMessage((u.available
       ? `VS Code ${u.latest} is available (you have ${u.current}).`
@@ -98,21 +98,21 @@ async function checkForUpdates(output) {
     return;
   }
   const items = [];
-  if (u.installed && u.appAvailable) items.push(`Update VS Code Mobile to ${u.appLatest}`);
+  if (u.installed && u.appAvailable) items.push(`Update Thumbcode to ${u.appLatest}`);
   if (u.available) items.push(`Update VS Code to ${u.latest}`);
-  if (u.installed && !u.appAvailable) items.push('Reinstall VS Code Mobile');
+  if (u.installed && !u.appAvailable) items.push('Reinstall Thumbcode');
   items.push(u.autoUpdate ? 'Turn Off Automatic Updates' : 'Update Automatically on Start');
-  const msg = (u.pinned ? `VS Code ${u.current} is pinned (VSCODE_MOBILE_VSCODE_VERSION).`
+  const msg = (u.pinned ? `VS Code ${u.current} is pinned (THUMBCODE_VSCODE_VERSION).`
     : u.available ? `VS Code ${u.latest} is available (you have ${u.current}). Updating restarts VS Code; terminals restart.`
       : u.error ? `Could not check for updates: ${u.error}` : `VS Code ${u.current} is up to date.`) + pcNote;
   const act = await vscode.window.showInformationMessage(msg, ...items);
   if (!act) return;
   if (act.startsWith('Turn Off') || act.startsWith('Update Automatically')) {
     const r = await api('api/update/auto', { on: !u.autoUpdate });
-    vscode.window.showInformationMessage(r.autoUpdate ? 'VS Code now updates itself when VS Code Mobile starts.' : 'Automatic updates are off.');
+    vscode.window.showInformationMessage(r.autoUpdate ? 'VS Code now updates itself when Thumbcode starts.' : 'Automatic updates are off.');
     return;
   }
-  const target = act.includes('VS Code Mobile') ? 'vscode-mobile' : 'vscode';
+  const target = act.includes('Thumbcode') ? 'thumbcode' : 'vscode';
   await api('api/update', { target });
   output.clear(); output.show(true);
   // VS Code (this extension host too) restarts during the update; the page
@@ -124,7 +124,7 @@ async function checkForUpdates(output) {
     const log = (s.job && s.job.log) || [];
     for (; shown < log.length; shown++) output.appendLine(log[shown]);
     if (!s.job || !s.job.running) {
-      if (s.job && !s.job.ok) vscode.window.showErrorMessage('VS Code Mobile: the update did not finish. See the "VS Code Mobile" output.');
+      if (s.job && !s.job.ok) vscode.window.showErrorMessage('Thumbcode: the update did not finish. See the "Thumbcode" output.');
       return;
     }
   }
@@ -152,20 +152,20 @@ async function markdownInPlace(toPreview) {
 
 function activate(context) {
   context.subscriptions.push(
-    vscode.commands.registerCommand('vscodeMobile.markdownPreview', () => markdownInPlace(true)),
-    vscode.commands.registerCommand('vscodeMobile.markdownSource', () => markdownInPlace(false)));
-  const output = vscode.window.createOutputChannel('VS Code Mobile Import');
-  const updOut = vscode.window.createOutputChannel('VS Code Mobile');
-  context.subscriptions.push(updOut, vscode.commands.registerCommand('vscodeMobile.update', async () => {
-    if (!process.env.VSCODE_MOBILE_INTERNAL_URL) return vscode.window.showErrorMessage('VS Code Mobile: this VS Code was not started by VS Code Mobile.');
-    try { await checkForUpdates(updOut); } catch (e) { vscode.window.showErrorMessage('VS Code Mobile update: ' + e.message); }
+    vscode.commands.registerCommand('thumbcode.markdownPreview', () => markdownInPlace(true)),
+    vscode.commands.registerCommand('thumbcode.markdownSource', () => markdownInPlace(false)));
+  const output = vscode.window.createOutputChannel('Thumbcode Import');
+  const updOut = vscode.window.createOutputChannel('Thumbcode');
+  context.subscriptions.push(updOut, vscode.commands.registerCommand('thumbcode.update', async () => {
+    if (!process.env.THUMBCODE_INTERNAL_URL) return vscode.window.showErrorMessage('Thumbcode: this VS Code was not started by Thumbcode.');
+    try { await checkForUpdates(updOut); } catch (e) { vscode.window.showErrorMessage('Thumbcode update: ' + e.message); }
   }));
-  context.subscriptions.push(output, vscode.commands.registerCommand('vscodeMobile.import', async () => {
-    if (!process.env.VSCODE_MOBILE_INTERNAL_URL) {
-      vscode.window.showErrorMessage('VS Code Mobile: this VS Code was not started by VS Code Mobile.');
+  context.subscriptions.push(output, vscode.commands.registerCommand('thumbcode.import', async () => {
+    if (!process.env.THUMBCODE_INTERNAL_URL) {
+      vscode.window.showErrorMessage('Thumbcode: this VS Code was not started by Thumbcode.');
       return;
     }
-    try { await runImport(output); } catch (e) { vscode.window.showErrorMessage('VS Code Mobile import: ' + e.message); }
+    try { await runImport(output); } catch (e) { vscode.window.showErrorMessage('Thumbcode import: ' + e.message); }
   }));
 }
 

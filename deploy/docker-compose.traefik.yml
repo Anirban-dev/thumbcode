@@ -1,10 +1,10 @@
-# VS Code Mobile behind Traefik v3 with HTTPS (Let's Encrypt) and a login.
+# Thumbcode behind Traefik v3 with HTTPS (Let's Encrypt) and a login.
 #
 # 1. Point DNS for code.example.com (and *.code.example.com if you want
 #    per-port dev URLs) at this server.
 # 2. Create the login:  htpasswd -nbB you 'a-long-password'
-#    and paste the output into VSCODE_MOBILE_BASIC_AUTH in .env, doubling every $:
-#      VSCODE_MOBILE_BASIC_AUTH=you:$$2y$$05$$...
+#    and paste the output into THUMBCODE_BASIC_AUTH in .env, doubling every $:
+#      THUMBCODE_BASIC_AUTH=you:$$2y$$05$$...
 # 3. Set DOMAIN and ACME_EMAIL in .env, then:  docker compose -f docker-compose.traefik.yml up -d
 #    Update later:  docker compose -f docker-compose.traefik.yml pull && docker compose -f docker-compose.traefik.yml up -d
 services:
@@ -29,35 +29,35 @@ services:
       - letsencrypt:/letsencrypt
     networks: [web]
 
-  vscode-mobile:
-    # Prebuilt image (amd64 + arm64); VSCODE_MOBILE_TAG=full for the "fat" dev box.
-    image: ghcr.io/anirban-dev/vs-code-mobile:${VSCODE_MOBILE_TAG:-latest}
+  thumbcode:
+    # Prebuilt image (amd64 + arm64); THUMBCODE_TAG=full for the "fat" dev box.
+    image: ghcr.io/anirban-dev/thumbcode:${THUMBCODE_TAG:-latest}
     # build: { context: .., target: slim }   # or build from source
     restart: unless-stopped
     # No "ports:" — only Traefik can reach it, over the internal network.
     volumes:
-      - vscode-mobile-data:/home/node/.vscode-mobile
+      - thumbcode-data:/home/node/.thumbcode
       - ./workspace:/workspace
     environment:
-      - VSCODE_MOBILE_PUBLIC_URL=https://${DOMAIN}
+      - THUMBCODE_PUBLIC_URL=https://${DOMAIN}
       - PUID=${PUID:-1000}   # `id -u` of the owner of ./workspace
       - PGID=${PGID:-1000}
     networks: [web]
     labels:
       - traefik.enable=true
       - traefik.docker.network=web
-      - traefik.http.routers.vscode-mobile.rule=Host(`${DOMAIN}`)
-      - traefik.http.routers.vscode-mobile.entrypoints=websecure
-      - traefik.http.routers.vscode-mobile.tls.certresolver=le
-      - traefik.http.routers.vscode-mobile.middlewares=vscode-mobile-auth,vscode-mobile-headers
-      - traefik.http.services.vscode-mobile.loadbalancer.server.port=41739
-      - traefik.http.middlewares.vscode-mobile-auth.basicauth.users=${VSCODE_MOBILE_BASIC_AUTH}
-      - traefik.http.middlewares.vscode-mobile-headers.headers.stsSeconds=31536000
+      - traefik.http.routers.thumbcode.rule=Host(`${DOMAIN}`)
+      - traefik.http.routers.thumbcode.entrypoints=websecure
+      - traefik.http.routers.thumbcode.tls.certresolver=le
+      - traefik.http.routers.thumbcode.middlewares=thumbcode-auth,thumbcode-headers
+      - traefik.http.services.thumbcode.loadbalancer.server.port=41739
+      - traefik.http.middlewares.thumbcode-auth.basicauth.users=${THUMBCODE_BASIC_AUTH}
+      - traefik.http.middlewares.thumbcode-headers.headers.stsSeconds=31536000
 
 networks:
   web:
     name: web
 
 volumes:
-  vscode-mobile-data:
+  thumbcode-data:
   letsencrypt:

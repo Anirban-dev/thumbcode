@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 /*
- * `npm run dev`: runs VS Code Mobile in dev mode (port 3000, ~/.vscode-mobile-dev)
+ * `npm run dev`: runs Thumbcode in dev mode (port 3000, ~/.thumbcode-dev)
  * and restarts it when its code changes, like nodemon / vite.
  *
- *   Ctrl+C        stop everything (VS Code Mobile, VS Code, its terminals)
+ *   Ctrl+C        stop everything (Thumbcode, VS Code, its terminals)
  *   rs + Enter    restart by hand
  *
  * Changes to public/ and settings/ need no restart (just reload the page).
@@ -26,13 +26,13 @@ let quitting = false;
 function start() {
   child = spawn(process.execPath, [path.join(ROOT, 'server.js'), '--dev'], {
     stdio: 'inherit',
-    env: { ...process.env, VSCODE_MOBILE_DEV: '1' },
+    env: { ...process.env, THUMBCODE_DEV: '1' },
   });
   child.on('exit', (code, sig) => {
     child = null;
     if (quitting) process.exit(0);
     if (restarting) { restarting = false; start(); return; }
-    say(c.yellow(`VS Code Mobile exited (${sig || code}). Waiting for changes; type "rs" + Enter to restart.`));
+    say(c.yellow(`Thumbcode exited (${sig || code}). Waiting for changes; type "rs" + Enter to restart.`));
   });
 }
 
@@ -57,7 +57,7 @@ process.stdin.setEncoding('utf8');
 process.stdin.on('data', (d) => { if (d.trim() === 'rs') restart('manual'); });
 process.stdin.unref?.();
 
-// Ctrl+C: the terminal sends SIGINT to us and to VS Code Mobile; VS Code Mobile stops
+// Ctrl+C: the terminal sends SIGINT to us and to Thumbcode; Thumbcode stops
 // VS Code and exits, then we exit. A second Ctrl+C forces it.
 function quit() {
   if (quitting) {

@@ -1,15 +1,15 @@
 # Dev servers
 
 **Short version.**
-- **Detection.** Start your app in VS Code Mobile's terminal. VS Code notices the port and pops up *"Your application running on port 3000 is available"*. **Open in Browser** opens it through VS Code Mobile. The **Ports** view (Command Palette → *Ports: Focus on Ports View*, or the panel's PORTS tab) lists every forwarded port with its address. You can add one by hand with **Add Port**.
-- **Default address.** Out of the box that address is `https://<VS Code Mobile>/proxy/3000/`, which needs no setup. With port subdomains configured (option C), it's `https://3000-<domain>/`.
+- **Detection.** Start your app in Thumbcode's terminal. VS Code notices the port and pops up *"Your application running on port 3000 is available"*. **Open in Browser** opens it through Thumbcode. The **Ports** view (Command Palette → *Ports: Focus on Ports View*, or the panel's PORTS tab) lists every forwarded port with its address. You can add one by hand with **Add Port**.
+- **Default address.** Out of the box that address is `https://<Thumbcode>/proxy/3000/`, which needs no setup. With port subdomains configured (option C), it's `https://3000-<domain>/`.
 - **Login.** Everything stays behind the same login as the editor.
 
-You start a web app in VS Code Mobile's terminal (`npm run dev`, `python -m http.server` and so on) and want to open it on your phone. There are two ways.
+You start a web app in Thumbcode's terminal (`npm run dev`, `python -m http.server` and so on) and want to open it on your phone. There are two ways.
 
-## A. VS Code Mobile's built-in proxy (works everywhere)
+## A. Thumbcode's built-in proxy (works everywhere)
 
-Any port on the server is available under VS Code Mobile's own address, behind the same login:
+Any port on the server is available under Thumbcode's own address, behind the same login:
 
 | URL | Forwards to | Use when |
 |---|---|---|
@@ -23,16 +23,16 @@ https://41739-code.example.com/proxy/5173/      ← Vite on 5173, via code-serve
 https://code.example.com/proxy/8000/            ← Python on 8000, via Traefik
 ```
 
-What VS Code Mobile does for you:
+What Thumbcode does for you:
 
 - **WebSockets** work, so hot reload / HMR does too.
 - **Redirects** from the app (`Location: /login`) are kept inside `/proxy/<port>/`.
 - **Host and Origin** are rewritten to `localhost:<port>`, so dev servers that only trust localhost (Vite, webpack-dev-server, Next.js) accept the requests.
-- Tools in the terminal see `VSCODE_PROXY_URI=./proxy/{{port}}/` (an absolute URL if you set `VSCODE_MOBILE_PUBLIC_URL`). Jupyter and some extensions use it to build correct links.
+- Tools in the terminal see `VSCODE_PROXY_URI=./proxy/{{port}}/` (an absolute URL if you set `THUMBCODE_PUBLIC_URL`). Jupyter and some extensions use it to build correct links.
 
 ### Apps that use absolute paths
 
-An app that loads `/assets/app.js` would request it from VS Code Mobile's root, not from `/proxy/5173/`. Either set the app's base path and use `/absproxy/`:
+An app that loads `/assets/app.js` would request it from Thumbcode's root, not from `/proxy/5173/`. Either set the app's base path and use `/absproxy/`:
 
 | Tool | Setting |
 |---|---|
@@ -51,49 +51,49 @@ This works the way it does in code-server and Codespaces:
 |---|---|
 | **Detection** | VS Code watches processes started in its terminals. When one starts listening on a port, the port is "forwarded" and a notification offers **Open in Browser**. Turn it off with `"remote.autoForwardPorts": false`. |
 | **Ports view** | Each row shows the port, its address (the proxy URL), the process, and whether it was auto-forwarded. Use **Add Port** for servers started elsewhere, the globe icon to open one, and ✕ to stop showing it. |
-| **What "forwarding" means here** | Nothing is opened or exposed. The address is VS Code Mobile's proxy for that port, which works for any local port at any time, forwarded or not. |
+| **What "forwarding" means here** | Nothing is opened or exposed. The address is Thumbcode's proxy for that port, which works for any local port at any time, forwarded or not. |
 | **Extensions** | Extensions that ask VS Code for an openable URL (`asExternalUri`: Live Server, Jupyter, …) get the same proxy URL. `localhost:<port>` links clicked in the editor are rewritten too. |
 
 ## B. code-server's port subdomains (fat dev container)
 
-If VS Code Mobile runs next to code-server with `--proxy-domain '{{port}}-code.example.com'`, *every* local port already has its own subdomain, behind code-server's login:
+If Thumbcode runs next to code-server with `--proxy-domain '{{port}}-code.example.com'`, *every* local port already has its own subdomain, behind code-server's login:
 
 ```
 https://5173-code.example.com/
 ```
 
-Apps that use absolute paths work without any base path. code-server's port proxy doesn't care which editor started the server, so this works for apps started in VS Code Mobile too.
+Apps that use absolute paths work without any base path. code-server's port proxy doesn't care which editor started the server, so this works for apps started in Thumbcode too.
 
 Without code-server, use option C.
 
-**Tip for fat containers.** You can make VS Code Mobile's Ports view and links use code-server's existing subdomains, which already have DNS, a certificate and your login:
+**Tip for fat containers.** You can make Thumbcode's Ports view and links use code-server's existing subdomains, which already have DNS, a certificate and your login:
 
 ```bash
-vscode-mobile config proxy_domain '{{port}}-code.example.com' && vscode-mobile restart
+thumbcode config proxy_domain '{{port}}-code.example.com' && thumbcode restart
 ```
 
 The Ports view then shows `https://3000-code.example.com/`, served by code-server's proxy. You need no new Traefik routes.
 
-## C. VS Code Mobile's own port subdomains
+## C. Thumbcode's own port subdomains
 
-VS Code Mobile can do the same itself:
+Thumbcode can do the same itself:
 
 ```bash
-vscode-mobile config proxy_domain '{{port}}-mobile.example.com' && vscode-mobile restart
+thumbcode config proxy_domain '{{port}}-mobile.example.com' && thumbcode restart
 # or, generating the Traefik route too:
-vscode-mobile traefik mobile.example.com --ports
+thumbcode traefik mobile.example.com --ports
 ```
 
 Then `https://3000-mobile.example.com/` is the app on port 3000, with WebSockets. Things to know:
-- **Login.** VS Code Mobile has no login of its own, so the subdomains are protected exactly as well as the Traefik router that serves them.
-  - `vscode-mobile traefik … --ports` puts the same login middleware on both routers: the generated basic auth, or your own with `--auth`.
-  - With **Tinyauth** (or Authelia, Authentik): `vscode-mobile traefik mobile.example.com --ports --auth tinyauth@docker`. Use the name of your middleware.
+- **Login.** Thumbcode has no login of its own, so the subdomains are protected exactly as well as the Traefik router that serves them.
+  - `thumbcode traefik … --ports` puts the same login middleware on both routers: the generated basic auth, or your own with `--auth`.
+  - With **Tinyauth** (or Authelia, Authentik): `thumbcode traefik mobile.example.com --ports --auth tinyauth@docker`. Use the name of your middleware.
   - Tinyauth's session cookie is set for the parent domain, so one login covers `mobile.example.com` and every `3000-mobile.example.com`, as long as they share that parent.
   - If you write the router yourself, give it the same middleware. A router without one would make every port public.
-- **Wildcard routing.** Your proxy must send `*-mobile.example.com` (or `*.example.com`) to VS Code Mobile. `vscode-mobile traefik --ports` writes a `HostRegexp` router for that.
+- **Wildcard routing.** Your proxy must send `*-mobile.example.com` (or `*.example.com`) to Thumbcode. `thumbcode traefik --ports` writes a `HostRegexp` router for that.
 - **Wildcard certificate.** HTTPS for those names needs a wildcard certificate, which needs a DNS-challenge resolver in Traefik.
 - **Format.** `{{port}}.example.com` works too, and so does a plain `example.com`, which means the same thing.
-- **Blocked ports.** VS Code Mobile's own port and its internal VS Code port are refused.
+- **Blocked ports.** Thumbcode's own port and its internal VS Code port are refused.
 
 With a proxy domain set:
 - terminal tools get `VSCODE_PROXY_URI=https://{{port}}-mobile.example.com/`
@@ -105,4 +105,4 @@ With a proxy domain set:
 - `127.0.0.1` (the default for most tools) works for option A, and for option B in a fat container.
 - `0.0.0.0` is only needed when something in *another* container (e.g. Traefik) must reach the port directly.
 
-Ports that can't be proxied: VS Code Mobile's own port, and its internal VS Code port.
+Ports that can't be proxied: Thumbcode's own port, and its internal VS Code port.

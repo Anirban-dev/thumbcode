@@ -1,8 +1,8 @@
 # How it works
 
 ```
-                        ┌──────────────────────── VS Code Mobile (server.js) ──────────────────────────┐
-browser ──HTTP/WS──►    │ /__vscode-mobile/*        mobile layer files, health, settings API              │
+                        ┌──────────────────────── Thumbcode (server.js) ──────────────────────────┐
+browser ──HTTP/WS──►    │ /__thumbcode/*        mobile layer files, health, settings API              │
  (phone)   :41739       │ /proxy/<port>/*    ──► 127.0.0.1:<port>   (your dev servers)              │
                         │ everything else    ──► openvscode-server on 127.0.0.1:<random>            │
                         │                        + secret token, + mobile layer injected in the page│
@@ -11,14 +11,14 @@ browser ──HTTP/WS──►    │ /__vscode-mobile/*        mobile layer fil
 
 ## The pieces
 
-**openvscode-server** is the open-source VS Code server, built by Gitpod from Microsoft's VS Code repository. `npm run setup` downloads it into `vendor/`. VS Code Mobile starts it as a child process on a random localhost port and checks that it's ready. If it crashes, VS Code Mobile restarts it, waiting a little longer each time. When VS Code Mobile stops (Ctrl+C, SIGTERM, terminal closed), it stops the server's whole process group, which includes extension hosts and terminals.
+**openvscode-server** is the open-source VS Code server, built by Gitpod from Microsoft's VS Code repository. `npm run setup` downloads it into `vendor/`. Thumbcode starts it as a child process on a random localhost port and checks that it's ready. If it crashes, Thumbcode restarts it, waiting a little longer each time. When Thumbcode stops (Ctrl+C, SIGTERM, terminal closed), it stops the server's whole process group, which includes extension hosts and terminals.
 
-**Connection token.** The internal VS Code server requires a secret token. VS Code Mobile adds it to every request as a cookie on the way in, so the browser never sees it, and no other local process can use the internal port.
+**Connection token.** The internal VS Code server requires a secret token. Thumbcode adds it to every request as a cookie on the way in, so the browser never sees it, and no other local process can use the internal port.
 
 **Reverse proxy.** `server.js` forwards HTTP and WebSocket traffic. For the VS Code page itself (the "workbench" HTML), it:
 
 1. adds `interactive-widget=resizes-content` and `viewport-fit=cover` to the viewport tag, so the phone keyboard resizes the page instead of covering it;
-2. sets `webviewEndpoint` so webviews load from VS Code Mobile, not Microsoft's CDN (see below);
+2. sets `webviewEndpoint` so webviews load from Thumbcode, not Microsoft's CDN (see below);
 3. adds `mobile.css`, `mobile.js` and the app manifest.
 
 **Same-origin protection.** WebSocket upgrades and non-GET requests whose `Origin` doesn't match the host are refused. That stops other websites in the same browser from driving your editor or terminals. There is no login. Authentication is the job of the proxy in front (see [deployment](deployment.md)).
@@ -36,7 +36,7 @@ It's loaded synchronously in `<head>`, before VS Code starts.
 
 ## Webviews
 
-VS Code renders webviews (Markdown preview, extension panels) in an iframe that, by default, loads from `https://<hash>.vscode-cdn.net` for origin isolation. VS Code Mobile serves them itself instead:
+VS Code renders webviews (Markdown preview, extension panels) in an iframe that, by default, loads from `https://<hash>.vscode-cdn.net` for origin isolation. Thumbcode serves them itself instead:
 
 - `scripts/patch-webview.js` adds the same exception code-server uses to `pre/index.html`: a frame on the same host as the editor is accepted. It recomputes the page's CSP script hash so the patched script is still allowed. It runs at setup and on every start, and does nothing if already applied.
 - The page's `webviewEndpoint` is set to the local `…/out/vs/workbench/contrib/webview/browser/pre` path. `mobile.js` turns it into an absolute URL, because VS Code derives the expected message origin from it.
@@ -49,7 +49,7 @@ The trade-off, as with code-server: webviews share the editor's origin instead o
 
 ## Webviews behind a login
 
-Each webview frame registers a service worker (`…/webview/browser/pre/service-worker.js?v=N&…`). Stock VS Code registers it with `{ type: 'module' }`, and browsers fetch module service workers without cookies, so a login proxy redirects that request to its sign-in page and the webview fails. VS Code Mobile fixes this in three places:
+Each webview frame registers a service worker (`…/webview/browser/pre/service-worker.js?v=N&…`). Stock VS Code registers it with `{ type: 'module' }`, and browsers fetch module service workers without cookies, so a login proxy redirects that request to its sign-in page and the webview fails. Thumbcode fixes this in three places:
 
 - `scripts/patch-webview.js` changes the frame to register a classic worker. The script has no imports, and classic worker fetches carry cookies. The frame's CSP hash is recomputed.
 - VS Code serves its static files with a one-year cache, so `mobile.js` points `webviewEndpoint` at `/__webview-2/<original path>`. `server.js` (`WEBVIEW_ALIAS`) maps that back to the original path and serves it with `no-cache`. Bump the number whenever the patch changes.
@@ -66,7 +66,7 @@ Many extension panels (Claude Code and others) are *webview views*. VS Code does
 ## Markdown preview in the same tab
 
 The built-in extension (`vscode-extension/`) adds *Preview in This Tab* / *Show Source in This Tab* to the editor title:
-- **When it shows.** Only while `vscodeMobile.markdownPreviewInSameTab` is on, which is the default on every device. `Ctrl+Shift+V` is bound to it as well. The markdown extension binds the same key to *Open Preview* and wins the tie, so `setupMarkdownKey()` in `mobile.js` catches the key first and presses the visible button. Inside the preview the key never reaches the page, because the webview frame treats Ctrl+(Shift+)V as paste.
+- **When it shows.** Only while `thumbcode.markdownPreviewInSameTab` is on, which is the default on every device. `Ctrl+Shift+V` is bound to it as well. The markdown extension binds the same key to *Open Preview* and wins the tie, so `setupMarkdownKey()` in `mobile.js` catches the key first and presses the visible button. Inside the preview the key never reaches the page, because the webview frame treats Ctrl+(Shift+)V as paste.
 - **How it switches.** It reopens the file with the markdown extension's own preview editor (`vscode.markdown.preview.editor`, through `vscode.openWith`) in the same group, then closes the old tab. A tab with unsaved changes isn't closed.
 - **Hidden buttons.** While the button is shown, `mobile.css` hides VS Code's *Open Preview to the Side* and *Show Source*, which would open a second editor. With the setting off, VS Code's buttons come back.
 
@@ -76,11 +76,11 @@ On phones `mergeSplits()` watches the editor part. Whenever there is more than o
 
 ## Installable app (PWA)
 
-`server.js` removes VS Code's own manifest link from the workbench page and adds VS Code Mobile's: `public/manifest.webmanifest`, linked with `crossorigin="use-credentials"` so it also loads behind a login proxy. Its icons are PNG (192, 512 and a maskable 512) plus the SVG. Current Chrome-based browsers need no service worker to install a page, so VS Code Mobile doesn't register one at the root; the only service workers are VS Code's webview workers.
+`server.js` removes VS Code's own manifest link from the workbench page and adds Thumbcode's: `public/manifest.webmanifest`, linked with `crossorigin="use-credentials"` so it also loads behind a login proxy. Its icons are PNG (192, 512 and a maskable 512) plus the SVG. Current Chrome-based browsers need no service worker to install a page, so Thumbcode doesn't register one at the root; the only service workers are VS Code's webview workers.
 
 ## Keyboard lock inside webviews
 
-The keyboard lock sets `inputmode="none"` on text fields. Webviews (Claude Code's chat box, other extension panels) are pages of their own inside frames. They're served from VS Code Mobile's address, so they're same-origin, and `guardFrames()` adds the lock's listeners to every frame document once a second. While the keyboard is locked closed, a field touched inside a webview gets `inputmode="none"` before it receives focus. Unlocking restores every field it changed. `deepActive()` follows focus into frames, so ⌨ also works for a field inside a webview.
+The keyboard lock sets `inputmode="none"` on text fields. Webviews (Claude Code's chat box, other extension panels) are pages of their own inside frames. They're served from Thumbcode's address, so they're same-origin, and `guardFrames()` adds the lock's listeners to every frame document once a second. While the keyboard is locked closed, a field touched inside a webview gets `inputmode="none"` before it receives focus. Unlocking restores every field it changed. `deepActive()` follows focus into frames, so ⌨ also works for a field inside a webview.
 
 ## Popup close button
 
@@ -88,7 +88,7 @@ On touch screens, `setupPopupClose()` watches the page for VS Code popups: quick
 
 ## Workbench shortcuts
 
-VS Code Mobile runs VS Code commands by sending their keyboard shortcuts. Normally the key goes to the focused element, but workbench-wide toggles (☰ / Ctrl+B for the side bar) use `wbCombo()`, which sends the key to the status bar instead. Otherwise a focused terminal or text box would take the key; Ctrl+B in a terminal goes to the shell. Focus stays where it was.
+Thumbcode runs VS Code commands by sending their keyboard shortcuts. Normally the key goes to the focused element, but workbench-wide toggles (☰ / Ctrl+B for the side bar) use `wbCombo()`, which sends the key to the status bar instead. Otherwise a focused terminal or text box would take the key; Ctrl+B in a terminal goes to the shell. Focus stays where it was.
 
 ## Keyboard detection
 
@@ -105,7 +105,7 @@ The class follows the screen width live (rotation, split screen, resizing a wind
 
 ## Staying up mid-session
 
-These choices follow what code-server does (`src/node/wrapper.ts`, `routes/index.ts`, `proxy.ts`), and go a little further. VS Code runs as a separate process, so a crash there doesn't take VS Code Mobile down.
+These choices follow what code-server does (`src/node/wrapper.ts`, `routes/index.ts`, `proxy.ts`), and go a little further. VS Code runs as a separate process, so a crash there doesn't take Thumbcode down.
 - **Restarts.** VS Code is restarted when it exits, with a backoff of 1s, 2s, 4s … up to 30s. Open tabs reconnect by themselves.
 - **Watchdog.** Every 30s the server asks VS Code for `/version`. After 3 misses in a row, a hung process is killed and restarted. code-server has no equivalent.
 - **Failed start.** If VS Code doesn't become ready, it is killed so the restart logic takes over.
@@ -117,17 +117,17 @@ These choices follow what code-server does (`src/node/wrapper.ts`, `routes/index
   - Proxied WebSockets use TCP keep-alive, so idle terminals survive NAT and proxy timeouts.
   - `requestTimeout` is off, so long downloads and uploads aren't cut.
 
-What code-server has that VS Code Mobile doesn't, on purpose:
+What code-server has that Thumbcode doesn't, on purpose:
 - **Login.** Tinyauth, Authelia or basic auth in Traefik does it.
 - **Heartbeat file and `--idle-timeout`.**
 - **Update check.**
-- **Ports view display address.** The Ports view shows the forwarded address, not the proxy URL; `localhost` links are rewritten as described in [dev servers](dev-servers.md#c-vs-code-mobiles-own-port-subdomains).
+- **Ports view display address.** The Ports view shows the forwarded address, not the proxy URL; `localhost` links are rewritten as described in [dev servers](dev-servers.md#c-thumbcodes-own-port-subdomains).
 
 ## Ports view and port detection
 
 openvscode-server shows the **Ports** view and auto-detects ports only when the page passes VS Code a `tunnelProvider`. Its options come from the page as JSON, so plain settings can't carry it; code-server builds it into its patched VS Code. `mobile.js` adds it when `workbench.js` parses the configuration JSON: `JSON.parse` is wrapped once, then restored. Two functions are added:
-- **`tunnelProvider.tunnelFactory`** "forwards" a port by returning VS Code Mobile's proxy URL for it as the local address: `https://3000-<proxy domain>/`, or `<page origin>/proxy/3000/`. The proxy already exists, so nothing is opened.
-- **`resolveExternalUri`** maps `http://localhost:<port>/…` to the same URL for `vscode.env.asExternalUri`, which Live Server, Jupyter and others use. URLs on VS Code Mobile's own host are left alone.
+- **`tunnelProvider.tunnelFactory`** "forwards" a port by returning Thumbcode's proxy URL for it as the local address: `https://3000-<proxy domain>/`, or `<page origin>/proxy/3000/`. The proxy already exists, so nothing is opened.
+- **`resolveExternalUri`** maps `http://localhost:<port>/…` to the same URL for `vscode.env.asExternalUri`, which Live Server, Jupyter and others use. URLs on Thumbcode's own host are left alone.
 
 VS Code then does the rest itself:
 - it detects servers started in its terminals, from the process list
@@ -136,45 +136,45 @@ VS Code then does the rest itself:
 
 ## Port subdomains
 
-`VSCODE_MOBILE_PROXY_DOMAIN` works like code-server's `--proxy-domain`. A request whose `Host` matches `{{port}}-…` is proxied to `127.0.0.1:<port>`, with the path unchanged, before any other routing. `proxyTemplate()` passes the template to `mobile.js` (`data-proxy-template`), which rewrites `localhost:<port>` links and `window.open` calls. code-server does this inside its patched VS Code (`proxyEndpointTemplate`); openvscode-server has no such hook.
+`THUMBCODE_PROXY_DOMAIN` works like code-server's `--proxy-domain`. A request whose `Host` matches `{{port}}-…` is proxied to `127.0.0.1:<port>`, with the path unchanged, before any other routing. `proxyTemplate()` passes the template to `mobile.js` (`data-proxy-template`), which rewrites `localhost:<port>` links and `window.open` calls. code-server does this inside its patched VS Code (`proxyEndpointTemplate`); openvscode-server has no such hook.
 
 ## Import
 
 `scripts/import-data.js` finds other editors' data folders and imports from them. Endpoints:
-- `GET /__vscode-mobile/api/import` lists the sources, plus `offer` (true until an import is done or skipped)
-- `POST /__vscode-mobile/api/import` starts a background job, polled at `api/import/status`
+- `GET /__thumbcode/api/import` lists the sources, plus `offer` (true until an import is done or skipped)
+- `POST /__thumbcode/api/import` starts a background job, polled at `api/import/status`
 - `POST api/import/skip` stops the first-start prompt
 
-Copied extensions are added to VS Code's `extensions/extensions.json`; without an entry there, VS Code ignores the folder. Extensions that won't run here (another CPU or OS build, or an `engines.vscode` newer than the bundled VS Code) are installed with `openvscode-server --install-extension`, which picks a compatible build from Open VSX. `server.js --import` is the same code for `vscode-mobile import`.
+Copied extensions are added to VS Code's `extensions/extensions.json`; without an entry there, VS Code ignores the folder. Extensions that won't run here (another CPU or OS build, or an `engines.vscode` newer than the bundled VS Code) are installed with `openvscode-server --install-extension`, which picks a compatible build from Open VSX. `server.js --import` is the same code for `thumbcode import`.
 
 The Command Palette entry comes from a built-in extension in `vscode-extension/`:
-- **Install:** on every start, `installBuiltinExtension()` copies it into the bundled VS Code's `extensions/vscode-mobile`. It can't be uninstalled, isn't in the user's extension list, and comes back after `npm run update-vscode`.
-- **How it works:** the extension runs on the server and calls the same `/__vscode-mobile/api/import` endpoints. VS Code Mobile gives it its address in `VSCODE_MOBILE_INTERNAL_URL`. The UI is native Quick Picks, a progress notification and an output channel.
+- **Install:** on every start, `installBuiltinExtension()` copies it into the bundled VS Code's `extensions/thumbcode`. It can't be uninstalled, isn't in the user's extension list, and comes back after `npm run update-vscode`.
+- **How it works:** the extension runs on the server and calls the same `/__thumbcode/api/import` endpoints. Thumbcode gives it its address in `THUMBCODE_INTERNAL_URL`. The UI is native Quick Picks, a progress notification and an output channel.
 
 ## Updates
 
 The VS Code server is openvscode-server in `vendor/openvscode-server`, downloaded by `scripts/fetch-vscode.sh`, which stages, patches and swaps the folder.
 
 `server.js` side:
-- **Daily check.** It asks GitHub for the latest openvscode-server release and the latest VS Code Mobile release (`VSCODE_MOBILE_GITHUB`, default `Anirban-dev/vs-code-mobile`; a 404 means none published yet), then caches both in `state.json`. `api/update` reports `appLatest` / `appAvailable` next to the VS Code fields.
+- **Daily check.** It asks GitHub for the latest openvscode-server release and the latest Thumbcode release (`THUMBCODE_GITHUB`, default `Anirban-dev/thumbcode`; a 404 means none published yet), then caches both in `state.json`. `api/update` reports `appLatest` / `appAvailable` next to the VS Code fields.
 - **`updateVSCode()`.** It runs the fetch script, then restarts VS Code.
-- **Version watch.** A 10-second check compares `.vscode-mobile-version` with the version VS Code was started on, and restarts VS Code when they differ. This catches updates from the CLI and from the other instance sharing the checkout.
+- **Version watch.** A 10-second check compares `.thumbcode-version` with the version VS Code was started on, and restarts VS Code when they differ. This catches updates from the CLI and from the other instance sharing the checkout.
 - **Auto-update.** It runs the fetch script in `main()` before `startVSCode()`.
-- **VS Code Mobile updates.** `updateApp()` starts `vscode-mobile update` detached, so it outlives the server it replaces. Its output goes to `<data>/update.log`. `vscode-mobile update` runs a temporary copy of `install.sh` with the saved source (normally `release`: the newest release bundle, which brings its own tested VS Code).
+- **Thumbcode updates.** `updateApp()` starts `thumbcode update` detached, so it outlives the server it replaces. Its output goes to `<data>/update.log`. `thumbcode update` runs a temporary copy of `install.sh` with the saved source (normally `release`: the newest release bundle, which brings its own tested VS Code).
 
 Endpoints:
-- `GET /__vscode-mobile/api/update` returns the status, the current job and its log.
+- `GET /__thumbcode/api/update` returns the status, the current job and its log.
 - `POST api/update/check` checks now.
-- `POST api/update {"target":"vscode"|"vscode-mobile"}` starts an update.
+- `POST api/update {"target":"vscode"|"thumbcode"}` starts an update.
 - `POST api/update/auto {"on":bool}` turns auto-update on or off.
 
-`/__vscode-mobile/health` reports the running VS Code version. `mobile.js` polls it and offers a reload when it changes.
+`/__thumbcode/health` reports the running VS Code version. `mobile.js` polls it and offers a reload when it changes.
 
 ## Releases and images
 
 A release is the tag `vX.Y.Z` (see [development](development.md#ci-and-releases)). `.github/workflows/release.yml` turns it into:
-- **Bundles**, from `scripts/build-dist.sh`: `vs-code-mobile-linux-{x64,arm64,armhf}.tar.gz`, each one `vscode-mobile/` folder with the app files (the `FILES` list in `install.sh`) and a patched `vendor/openvscode-server` of the version in `VSCODE_VERSION`, with the built-in extension in place. `install.sh` downloads `releases/latest/download/…` and installs it as is; if the bundle's VS Code is older than the one already installed, the newer one is kept.
-- **Images**, from the multi-stage `Dockerfile`: `base` (Debian slim + VS Code + app) → `full` (dev toolbox, sudo) and `slim` (default). Both for amd64 and arm64 on GHCR. At start, `scripts/docker-entrypoint.sh` applies `PUID`/`PGID` (or the owner of `/workspace`), fixes ownership of home and data, then drops to `node` with `setpriv`. `VSCODE_MOBILE_UPDATE_VIA` makes the UI show the pull command instead of Update buttons.
+- **Bundles**, from `scripts/build-dist.sh`: `thumbcode-linux-{x64,arm64,armhf}.tar.gz`, each one `thumbcode/` folder with the app files (the `FILES` list in `install.sh`) and a patched `vendor/openvscode-server` of the version in `VSCODE_VERSION`, with the built-in extension in place. `install.sh` downloads `releases/latest/download/…` and installs it as is; if the bundle's VS Code is older than the one already installed, the newer one is kept.
+- **Images**, from the multi-stage `Dockerfile`: `base` (Debian slim + VS Code + app) → `full` (dev toolbox, sudo) and `slim` (default). Both for amd64 and arm64 on GHCR. At start, `scripts/docker-entrypoint.sh` applies `PUID`/`PGID` (or the owner of `/workspace`), fixes ownership of home and data, then drops to `node` with `setpriv`. `THUMBCODE_UPDATE_VIA` makes the UI show the pull command instead of Update buttons.
 
 ## Editor zoom
 
@@ -188,4 +188,4 @@ A release is the tag `vX.Y.Z` (see [development](development.md#ci-and-releases)
 
 ## Install info and uninstall API
 
-`GET /__vscode-mobile/api/about` returns the versions, paths and whether this is an installed copy. `POST /__vscode-mobile/api/uninstall {"purge": bool}` removes an installed copy and then exits; the menu's Uninstall… item calls it. Like every write, it requires the `x-vscode-mobile: 1` header and a same-origin request. A source checkout refuses it with 409.
+`GET /__thumbcode/api/about` returns the versions, paths and whether this is an installed copy. `POST /__thumbcode/api/uninstall {"purge": bool}` removes an installed copy and then exits; the menu's Uninstall… item calls it. Like every write, it requires the `x-thumbcode: 1` header and a same-origin request. A source checkout refuses it with 409.

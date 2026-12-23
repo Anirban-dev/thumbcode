@@ -1,6 +1,6 @@
 # Mobile guide
 
-Everything in VS Code works as usual. This page covers what VS Code Mobile adds for touch screens.
+Everything in VS Code works as usual. This page covers what Thumbcode adds for touch screens.
 
 ## Notifications
 
@@ -14,7 +14,7 @@ On phones, pickers and input boxes use the full screen width.
 
 ## Phone layout
 
-VS Code Mobile adapts to the screen width, like a responsive website:
+Thumbcode adapts to the screen width, like a responsive website:
 
 | Screen | You get |
 |---|---|
@@ -23,7 +23,7 @@ VS Code Mobile adapts to the screen width, like a responsive website:
 
 In the phone layout:
 
-- **The editor is the home screen.** VS Code Mobile always starts there, even if a side bar or Chat was open last time.
+- **The editor is the home screen.** Thumbcode always starts there, even if a side bar or Chat was open last time.
 - **☰ at the top left** (or a swipe from the left edge) opens and closes the **files drawer**: VS Code's side bar. It works even while you are typing in the terminal.
 - **The three layout toggles at the top right** of the title bar work like on desktop: files drawer (left side bar), bottom panel (terminal, problems…), and **agents drawer** (right side bar: Chat and other agent views). A swipe from the right edge also opens the agents drawer.
 - **Every tab has its ✕** to close it; on a PC it only appears on hover. Tabs that don't fit scroll sideways.
@@ -48,7 +48,7 @@ A `.md` file has a **Preview** button (the preview icon) at the right of its tab
 
 **Want the preview beside the file instead?** It's all still there:
 - **Ctrl+K V**, or the Command Palette → *Markdown: Open Preview to the Side*, always works.
-- To get VS Code's usual buttons back, turn off **VS Code Mobile › Markdown Preview In Same Tab** in Settings (`"vscodeMobile.markdownPreviewInSameTab": false`). The title bar then shows *Open Preview to the Side* again, and Ctrl+Shift+V opens the preview as its own tab.
+- To get VS Code's usual buttons back, turn off **Thumbcode › Markdown Preview In Same Tab** in Settings (`"thumbcode.markdownPreviewInSameTab": false`). The title bar then shows *Open Preview to the Side* again, and Ctrl+Shift+V opens the preview as its own tab.
 - On a phone, a side-by-side preview becomes a tab, because phones keep one editor at a time.
 
 ## The key bar
@@ -129,7 +129,7 @@ Big buttons, grouped like this:
 - **Edit:** Save, Save All, Format, Comment, Rename, Quick Fix, Definition, References, Word Wrap
 - **View:** Sidebar, Terminal, New Terminal, Panel, Split, Close Editor, Zen Mode, Zoom In/Out, Reset Zoom, Fullscreen
 - **Tools:** Settings, Keyboard Shortcuts, Profiles, Theme, Run Task, Reload
-- **VS Code Mobile:** show/hide the key bar, Mobile Settings, Show Keyboard, Editor Zoom (on/off), Import…, Updates…, Uninstall…
+- **Thumbcode:** show/hide the key bar, Mobile Settings, Show Keyboard, Editor Zoom (on/off), Import…, Updates…, Uninstall…
 
 If you hide the key bar, a round ☰ button stays in the corner so you can bring it back.
 
@@ -160,9 +160,9 @@ These are saved per device, in the browser:
 - **Key rows:** one row per line, with keys separated by spaces (tokens below)
 - **Key height**, **arrow cluster**, **hold-to-repeat**, **vibration**, **edge swipes**
 - **Layout:** automatic by screen width (default), always phone, or always desktop
-- **Updates:** the VS Code version, Check now, **Update**, Update VS Code Mobile, and a switch to update automatically when VS Code Mobile starts (also in the menu as **Updates…**)
+- **Updates:** the VS Code version, Check now, **Update**, Update Thumbcode, and a switch to update automatically when Thumbcode starts (also in the menu as **Updates…**)
 - **Import:** bring settings and extensions over from code-server, VS Code, Cursor and others on the same machine (also in the menu as **Import…**)
-- **About & uninstall:** versions and paths. On an installed copy, the button that removes VS Code Mobile is here too (also in the menu as **Uninstall…**)
+- **About & uninstall:** versions and paths. On an installed copy, the button that removes Thumbcode is here too (also in the menu as **Uninstall…**)
 
 ### Key tokens
 
@@ -175,7 +175,7 @@ Any single character types itself (`{`, `$`, `=`…). Named keys:
 | Editing | `undo redo copy cut paste selall selline selword indent outdent lineup linedown dupline comment format` |
 | Navigation | `find replace palette files def rename fix suggest` |
 | Panels | `term side save ctrlc` |
-| VS Code Mobile | `menu kbd pad` |
+| Thumbcode | `menu kbd pad` |
 
 Example layout for heavy coding:
 

@@ -1,4 +1,4 @@
-/* VS Code Mobile mobile layer */
+/* Thumbcode mobile layer */
 
 :root {
   --pk-bg: #1e1e1e;
@@ -11,19 +11,19 @@
   --pk-sheet: #252526;
 }
 
-html.vscm-touch, html.vscm-touch body {
+html.tc-touch, html.tc-touch body {
   -webkit-tap-highlight-color: transparent;
   overscroll-behavior: none;
 }
 
-.vscm-ui, .vscm-ui * {
+.tc-ui, .tc-ui * {
   box-sizing: border-box;
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
 
 /* ---------------- key bar ---------------- */
 
-#vscm-bar {
+#tc-bar {
   position: fixed;
   left: 0;
   right: 0;
@@ -42,7 +42,7 @@ html.vscm-touch, html.vscm-touch body {
   touch-action: manipulation;
   will-change: transform;
 }
-#vscm-bar.hidden { display: none; }
+#tc-bar.hidden { display: none; }
 
 .pk-rows {
   flex: 1;
@@ -99,7 +99,7 @@ html.vscm-touch, html.vscm-touch body {
 
 /* ---------------- floating menu button (bar hidden) ---------------- */
 
-#vscm-fab {
+#tc-fab {
   position: fixed;
   right: calc(12px + env(safe-area-inset-right));
   bottom: calc(40px + env(safe-area-inset-bottom));
@@ -118,8 +118,8 @@ html.vscm-touch, html.vscm-touch body {
   user-select: none;
   -webkit-user-select: none;
 }
-#vscm-fab.hidden { display: none; }
-#vscm-kbfab {
+#tc-fab.hidden { display: none; }
+#tc-kbfab {
   position: fixed;
   right: calc(16px + env(safe-area-inset-right));
   bottom: calc(92px + env(safe-area-inset-bottom));
@@ -133,26 +133,26 @@ html.vscm-touch, html.vscm-touch body {
   -webkit-tap-highlight-color: transparent;
   opacity: .9;
 }
-#vscm-kbfab.hidden { display: none; }
-#vscm-kbfab { touch-action: none; }
+#tc-kbfab.hidden { display: none; }
+#tc-kbfab { touch-action: none; }
 /* locked (double-tap): ring + lock badge; locked closed also strikes the keyboard out */
-#vscm-kbfab.locked { box-shadow: 0 0 0 3px var(--pk-accent), 0 2px 8px rgba(0, 0, 0, .3); }
-#vscm-kbfab.locked::after { /* padlock badge, drawn so it needs no emoji font */
+#tc-kbfab.locked { box-shadow: 0 0 0 3px var(--pk-accent), 0 2px 8px rgba(0, 0, 0, .3); }
+#tc-kbfab.locked::after { /* padlock badge, drawn so it needs no emoji font */
   content: ''; position: absolute; right: -6px; top: -7px; width: 18px; height: 18px; border-radius: 50%;
   background: var(--pk-accent) no-repeat center / 11px 11px url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='none' stroke='white' stroke-width='2' d='M5 7V5a3 3 0 0 1 6 0v2'/%3E%3Crect x='3' y='7' width='10' height='8' rx='1.5' fill='white'/%3E%3C/svg%3E");
   box-shadow: 0 0 0 1.5px var(--pk-sheet);
 }
-#vscm-kbfab.locked-closed { opacity: .75; }
-#vscm-kbfab.locked-closed::before {
+#tc-kbfab.locked-closed { opacity: .75; }
+#tc-kbfab.locked-closed::before {
   content: ''; position: absolute; left: 6px; right: 6px; top: 50%; height: 2px;
   background: #d33; transform: rotate(-35deg); border-radius: 1px;
 }
-#vscm-kbfab.dragging { opacity: .7; transform: scale(1.15); transition: none; }
-#vscm-kbfab.open { background: var(--pk-accent); color: var(--pk-accent-fg); border-color: transparent; }
+#tc-kbfab.dragging { opacity: .7; transform: scale(1.15); transition: none; }
+#tc-kbfab.open { background: var(--pk-accent); color: var(--pk-accent-fg); border-color: transparent; }
 
 /* ---------------- quick actions sheet ---------------- */
 
-#vscm-sheet-wrap { position: fixed; inset: 0; z-index: 2147483100; }
+#tc-sheet-wrap { position: fixed; inset: 0; z-index: 2147483100; }
 .pk-backdrop { position: absolute; inset: 0; background: rgba(0, 0, 0, .35); }
 .pk-sheet {
   position: absolute;
@@ -275,7 +275,7 @@ details summary { cursor: pointer; margin: 6px 0; }
 
 /* ---------------- toast ---------------- */
 
-#vscm-toast {
+#tc-toast {
   position: fixed;
   left: 50%;
   top: calc(12px + env(safe-area-inset-top));
@@ -291,7 +291,7 @@ details summary { cursor: pointer; margin: 6px 0; }
   transition: transform .18s ease;
   pointer-events: none;
 }
-#vscm-toast.show { transform: translateX(-50%) translateY(0); }
+#tc-toast.show { transform: translateX(-50%) translateY(0); }
 
 /* ---------------- VS Code dialogs on narrow screens ---------------- */
 
@@ -461,7 +461,7 @@ html.pk-phone .monaco-workbench .quick-input-widget {
 /* Phone: no side-by-side editors (mobile.js joins any split back into tabs),
    so the split buttons in the editor's title bar are hidden */
 html.pk-phone .monaco-workbench .part.editor .editor-actions .action-item:has(.codicon-split-horizontal, .codicon-split-vertical) { display: none !important; }
-/* VS Code Mobile running a command behind the scenes: keep the palette invisible */
+/* Thumbcode running a command behind the scenes: keep the palette invisible */
 html.pk-quiet .monaco-workbench .quick-input-widget { opacity: 0 !important; pointer-events: none !important; }
 /* Phone: no hover, so every editor tab shows its close ✕ (a PC shows it on
    the active tab and on hover) */
@@ -510,7 +510,7 @@ html.pk-phone .monaco-workbench .part.auxiliarybar > .composite.header .composit
 .pk-check.pk-nowrap { flex-wrap: nowrap; }
 .pk-check.pk-nowrap > span { flex: 1; min-width: 0; }
 
-/* Markdown preview in the same tab (VS Code Mobile's button, on by default):
+/* Markdown preview in the same tab (Thumbcode's button, on by default):
    while that button is there, hide VS Code's "Open Preview to the Side" and
    "Show Source", which open a second editor beside the file. With the
    setting off, the button and so this rule go away. */

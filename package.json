@@ -1,7 +1,7 @@
 {
-  "name": "vscode-mobile",
+  "name": "thumbcode",
   "version": "1.0.0",
-  "description": "VS Code Mobile: a standalone, mobile-first VS Code in the browser (openvscode-server + mobile toolkit)",
+  "description": "Thumbcode: a standalone, mobile-first VS Code in the browser (openvscode-server + mobile toolkit)",
   "main": "server.js",
   "scripts": {
     "setup": "bash scripts/fetch-vscode.sh",

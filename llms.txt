@@ -1,51 +1,51 @@
-# VS Code Mobile
+# Thumbcode
 
 > Mobile-first full VS Code in the browser (openvscode-server + a mobile layer), for coding from a phone on your own server or dev container. Desktop VS Code on a PC, an optimized layout on phones.
 
-This file is for AI agents asked to install, set up or run VS Code Mobile for a user. Follow it step by step.
+This file is for AI agents asked to install, set up or run Thumbcode for a user. Follow it step by step.
 
 ## Facts
 
 - Linux only (x64, arm64, armhf). Needs bash, curl or wget, and tar. No Node.js, npm or root: it brings its own runtime.
-- It installs to ~/.local: the app in ~/.local/lib/vscode-mobile, the command in ~/.local/bin/vscode-mobile, user data in ~/.local/share/vscode-mobile.
+- It installs to ~/.local: the app in ~/.local/lib/thumbcode, the command in ~/.local/bin/thumbcode, user data in ~/.local/share/thumbcode.
 - It listens on 127.0.0.1:41739. It has NO login of its own: never expose it without an authenticating proxy in front.
 
 ## Install
 
 Pick ONE method. Default to the installer unless the user asked for Docker.
 
-A. Installer (dev containers, VPS, any Linux). It needs no input, and running it again updates VS Code Mobile:
+A. Installer (dev containers, VPS, any Linux). It needs no input, and running it again updates Thumbcode:
 
-    curl -fsSL https://raw.githubusercontent.com/Anirban-dev/vs-code-mobile/main/install.sh | bash
+    curl -fsSL https://raw.githubusercontent.com/Anirban-dev/thumbcode/main/install.sh | bash
 
-   It downloads the release bundle for the CPU from GitHub Releases (VS Code Mobile + VS Code server + its Node, about 75 MB) and starts VS Code Mobile. Options, set before `bash`:
-   - VSCODE_MOBILE_VERSION=v1.2.0   install that release instead of the latest
-   - VSCODE_MOBILE_NO_START=1       install without starting
+   It downloads the release bundle for the CPU from GitHub Releases (Thumbcode + VS Code server + its Node, about 75 MB) and starts Thumbcode. Options, set before `bash`:
+   - THUMBCODE_VERSION=v1.2.0   install that release instead of the latest
+   - THUMBCODE_NO_START=1       install without starting
    If no release can be downloaded it warns and installs from the source instead; that also works.
-   If the user gave you a clone or a local folder, run `./install.sh` inside it. A downloaded bundle: `VSCODE_MOBILE_SOURCE=/path/vs-code-mobile-linux-arm64.tar.gz bash install.sh`.
+   If the user gave you a clone or a local folder, run `./install.sh` inside it. A downloaded bundle: `THUMBCODE_SOURCE=/path/thumbcode-linux-arm64.tar.gz bash install.sh`.
 
-B. Docker (amd64, arm64). Images: ghcr.io/anirban-dev/vs-code-mobile:latest (slim) or :full (adds python3, build tools, node/npm, ripgrep, sudo). Ask the user which; default to :latest.
+B. Docker (amd64, arm64). Images: ghcr.io/anirban-dev/thumbcode:latest (slim) or :full (adds python3, build tools, node/npm, ripgrep, sudo). Ask the user which; default to :latest.
 
-    docker run -d --name vscode-mobile --restart unless-stopped \
+    docker run -d --name thumbcode --restart unless-stopped \
       -p 127.0.0.1:41739:41739 -e PUID=$(id -u) -e PGID=$(id -g) \
-      -v vscode-mobile-data:/home/node/.vscode-mobile -v "$PWD":/workspace \
-      ghcr.io/anirban-dev/vs-code-mobile:latest
+      -v thumbcode-data:/home/node/.thumbcode -v "$PWD":/workspace \
+      ghcr.io/anirban-dev/thumbcode:latest
 
-   Or use deploy/docker-compose.yml (copy deploy/.env.example to .env). The `vscode-mobile` command is NOT in the image; update with `docker compose pull && docker compose up -d`. Ask before using Docker on a host the user didn't mention.
+   Or use deploy/docker-compose.yml (copy deploy/.env.example to .env). The `thumbcode` command is NOT in the image; update with `docker compose pull && docker compose up -d`. Ask before using Docker on a host the user didn't mention.
 
-Then check that it works (installer; for Docker use `docker logs vscode-mobile` and the curl line):
+Then check that it works (installer; for Docker use `docker logs thumbcode` and the curl line):
 
-    ~/.local/bin/vscode-mobile status     # "running", plus the URLs to open
-    ~/.local/bin/vscode-mobile doctor     # checks the VS Code server and whether ~/.local survives container rebuilds
-    curl -s http://127.0.0.1:41739/__vscode-mobile/health    # {"ok":true,...} once ready (takes a few seconds)
+    ~/.local/bin/thumbcode status     # "running", plus the URLs to open
+    ~/.local/bin/thumbcode doctor     # checks the VS Code server and whether ~/.local survives container rebuilds
+    curl -s http://127.0.0.1:41739/__thumbcode/health    # {"ok":true,...} once ready (takes a few seconds)
 
 If ~/.local/bin is not on PATH, use the full path or add it.
 
 ## Make it reachable (pick the one that matches the machine)
 
-1. **Inside a dev container that runs code-server with port subdomains** (code-server started with --proxy-domain): nothing to do. The address is https://41739-<code-server's domain>/, behind code-server's login. `vscode-mobile status` prints it.
+1. **Inside a dev container that runs code-server with port subdomains** (code-server started with --proxy-domain): nothing to do. The address is https://41739-<code-server's domain>/, behind code-server's login. `thumbcode status` prints it.
 2. **Behind Traefik:** generate the route.
-   - `vscode-mobile traefik <domain> --auth <existing-middleware>` uses a login the user already has, such as `tinyauth@docker`.
+   - `thumbcode traefik <domain> --auth <existing-middleware>` uses a login the user already has, such as `tinyauth@docker`.
    - Without `--auth`, it generates a password and prints it once.
    - Add `--ports` to also route port subdomains (3000-<domain>); that needs a wildcard DNS record and a wildcard certificate.
    - The command writes a file-provider config and Docker labels; apply them on the host as it prints.
@@ -53,30 +53,30 @@ If ~/.local/bin is not on PATH, use the full path or add it.
 3. **Anything else** (a VPS, Caddy, Nginx, Docker): see docs/deployment.md. In every case the reverse proxy must require a login.
 
 ASK THE USER FIRST before any of these:
-- listening on 0.0.0.0 (`vscode-mobile config host 0.0.0.0`)
+- listening on 0.0.0.0 (`thumbcode config host 0.0.0.0`)
 - editing the host's Traefik, Docker Compose or DNS
 - opening firewall ports
 - choosing a domain
 
 ## Start with the container (optional)
 
-`vscode-mobile autostart` prints the lines to add to the container's entrypoint. Show them to the user; don't edit the entrypoint without asking.
+`thumbcode autostart` prints the lines to add to the container's entrypoint. Show them to the user; don't edit the entrypoint without asking.
 
 ## Day-to-day commands
 
-    vscode-mobile start | stop | restart | status | logs -f
-    vscode-mobile config                   # show settings; set one with: vscode-mobile config <key> <value>
+    thumbcode start | stop | restart | status | logs -f
+    thumbcode config                   # show settings; set one with: thumbcode config <key> <value>
                                         # keys: host, folder, public_url, proxy_domain, auto_update, vscode_version
-    vscode-mobile import                   # list editors found here (code-server, VS Code, Cursor…); import one with: vscode-mobile import <name>
-    vscode-mobile update                   # update VS Code Mobile to the newest release (also brings its tested VS Code)
-    vscode-mobile update-vscode            # update the bundled VS Code (restarts the editor: ask first if the user is working in it)
-    vscode-mobile uninstall [--purge]      # --purge also deletes settings and extensions; project files are never touched
+    thumbcode import                   # list editors found here (code-server, VS Code, Cursor…); import one with: thumbcode import <name>
+    thumbcode update                   # update Thumbcode to the newest release (also brings its tested VS Code)
+    thumbcode update-vscode            # update the bundled VS Code (restarts the editor: ask first if the user is working in it)
+    thumbcode uninstall [--purge]      # --purge also deletes settings and extensions; project files are never touched
 
 ## Don't
 
 - Don't stop or restart other editors or servers you find (code-server, other VS Code servers). In a dev container code-server is often the main process, and stopping it stops the container.
-- Don't put VS Code Mobile on a public address without a login in front.
-- Don't edit files under ~/.local/lib/vscode-mobile. Configure with `vscode-mobile config`; update with `vscode-mobile update`.
+- Don't put Thumbcode on a public address without a login in front.
+- Don't edit files under ~/.local/lib/thumbcode. Configure with `thumbcode config`; update with `thumbcode update`.
 
 ## Docs
 
@@ -87,4 +87,4 @@ The paths below are relative to the repository root. Fetch them raw, like the in
 - [Configuration](docs/configuration.md): environment variables, data folder, importing, updating
 - [Dev servers](docs/dev-servers.md): opening apps started in the terminal, the Ports view, port subdomains
 - [Troubleshooting](docs/troubleshooting.md)
-- [Developing VS Code Mobile](docs/development.md): only for changing VS Code Mobile's own code
+- [Developing Thumbcode](docs/development.md): only for changing Thumbcode's own code
