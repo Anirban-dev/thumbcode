@@ -1,0 +1,141 @@
+# Every push and pull request: static checks, an end-to-end test of a real
+# release bundle, and a Docker build of both images. Pushes to main also
+# publish ghcr.io/<owner>/vscode-mobile:edge and :edge-full (untested builds of
+# main; releases get :latest and :full, see release.yml).
+name: CI
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md', 'docs/**', 'llms.txt', 'LICENSE']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Static checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: JavaScript syntax
+        run: |
+          for f in server.js scripts/*.js public/*.js vscode-extension/*.js; do
+            node --check "$f" || exit 1
+          done
+      - name: Shell syntax
+        run: |
+          for f in install.sh bin/vscode-mobile scripts/*.sh; do bash -n "$f" || exit 1; done
+          sh -n scripts/docker-entrypoint.sh
+      - name: JSON files parse
+        run: |
+          for f in package.json vscode-extension/package.json settings/*.json public/*.json; do
+            [ -e "$f" ] || continue
+            node -e "JSON.parse(require('fs').readFileSync(process.argv[1], 'utf8'))" "$f" || { echo "bad JSON: $f"; exit 1; }
+          done
+      - name: Versions
+        run: |
+          grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$' VSCODE_VERSION || { echo "VSCODE_VERSION must look like v1.2.3"; exit 1; }
+          node -e "const v=require('./package.json').version; if(!/^\d+\.\d+\.\d+(-[\w.]+)?$/.test(v)) throw new Error('bad version '+v)"
+      - name: Docs links
+        run: python3 scripts/check-docs.py
+      - name: Compose files
+        run: |
+          docker compose -f deploy/docker-compose.yml config -q
+          DOMAIN=x ACME_EMAIL=y VSCODE_MOBILE_BASIC_AUTH=z docker compose -f deploy/docker-compose.traefik.yml config -q
+
+  smoke:
+    name: Bundle + smoke test
+    needs: checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the x64 bundle
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash scripts/build-dist.sh x64
+      - name: Install, start, use, uninstall
+        run: bash scripts/smoke-test.sh dist/vs-code-mobile-linux-x64.tar.gz
+      - name: Server log on failure
+        if: failure()
+        run: find /tmp -path '*vscode-mobile*' -name '*.log' -exec tail -n 80 {} + 2>/dev/null || true
+
+  docker:
+    name: Docker (${{ matrix.target }})
+    needs: checks
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [slim, full]
+    env:
+      PUBLISH: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - name: Log in to GHCR
+        if: env.PUBLISH == 'true'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Image name
+        run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
+      # Test the image on amd64 first: it must start and answer.
+      - name: Build for test
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: ${{ matrix.target }}
+          load: true
+          tags: vscode-mobile-test:${{ matrix.target }}
+          secrets: github_token=${{ secrets.GITHUB_TOKEN }}
+          cache-from: type=gha,scope=${{ matrix.target }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.target }}
+      - name: Container starts and answers
+        run: |
+          mkdir -p ws && echo hi > ws/hello.txt
+          docker run -d --name pc -p 127.0.0.1:41739:41739 -e PUID=$(id -u) -e PGID=$(id -g) \
+            -v "$PWD/ws":/workspace vscode-mobile-test:${{ matrix.target }}
+          for i in $(seq 1 60); do curl -fsS http://127.0.0.1:41739/__vscode-mobile/health && break; sleep 2; done
+          curl -fsS http://127.0.0.1:41739/__vscode-mobile/health
+          curl -fsS http://127.0.0.1:41739/ | grep -q mobile.js
+          docker exec pc sh -c 'id node; ls -ln /workspace'
+          [ "$(docker exec -u node pc stat -c %u /workspace/hello.txt)" = "$(id -u)" ]
+          docker exec -u node pc touch /workspace/written-by-container
+          [ "$(stat -c %u ws/written-by-container)" = "$(id -u)" ]
+          if [ "${{ matrix.target }}" = full ]; then
+            docker exec -u node pc sh -c 'python3 --version && node --version && rg --version | head -1 && sudo -n true'
+          fi
+      - name: Container log
+        if: always()
+        run: docker logs pc 2>&1 | tail -n 60 || true
+      - name: Publish edge (amd64 + arm64)
+        if: env.PUBLISH == 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: ${{ matrix.target }}
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ env.IMAGE }}:${{ matrix.target == 'full' && 'edge-full' || 'edge' }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          secrets: github_token=${{ secrets.GITHUB_TOKEN }}
+          cache-from: type=gha,scope=${{ matrix.target }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.target }}

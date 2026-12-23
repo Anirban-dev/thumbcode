@@ -1,0 +1,150 @@
+# Push a tag vX.Y.Z (matching package.json) and this publishes everything:
+#   - GitHub Release with vs-code-mobile-linux-{x64,arm64,armhf}.tar.gz,
+#     SHA256SUMS and install.sh (what `curl … install.sh | bash` downloads)
+#   - Docker images on GHCR, amd64 + arm64:
+#       ghcr.io/<owner>/vscode-mobile:latest  :X.Y.Z  :X.Y          (slim)
+#       ghcr.io/<owner>/vscode-mobile:full    :X.Y.Z-full  :X.Y-full (fat dev box)
+# A tag with a "-" (v1.2.0-rc.1) makes a pre-release and leaves :latest/:full alone.
+# Easiest way to cut one: scripts/release.sh 1.2.0
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing tag to (re)build, e.g. v1.2.0'
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.event.inputs.tag || github.ref_name }}
+
+env:
+  TAG: ${{ github.event.inputs.tag || github.ref_name }}
+
+jobs:
+  bundles:
+    name: Bundles + smoke test
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      prerelease: ${{ steps.v.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - uses: actions/setup-node@v4   # patches the arm bundles' webview files
+        with:
+          node-version: 22
+      - name: Tag matches package.json
+        id: v
+        run: |
+          v="$(node -p "require('./package.json').version")"
+          [ "$TAG" = "v$v" ] || { echo "::error::tag $TAG but package.json says $v"; exit 1; }
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          case "$v" in *-*) echo "prerelease=true" ;; *) echo "prerelease=false" ;; esac >> "$GITHUB_OUTPUT"
+      - name: Build x64, arm64, armhf
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash scripts/build-dist.sh x64 arm64 armhf
+      - name: Smoke test (x64)
+        run: bash scripts/smoke-test.sh dist/vs-code-mobile-linux-x64.tar.gz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: |
+            dist/*.tar.gz
+            dist/SHA256SUMS
+          if-no-files-found: error
+
+  github-release:
+    name: GitHub Release
+    needs: bundles
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+      - name: Release notes header
+        run: |
+          cat > notes.md <<NOTES
+          **Install or update** (Linux x64 / arm64 / armhf, no Node.js needed):
+          \`\`\`sh
+          curl -fsSL https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/install.sh | VSCODE_MOBILE_VERSION=${TAG} bash
+          \`\`\`
+          **Docker:** \`ghcr.io/${GITHUB_REPOSITORY,,}:${{ needs.bundles.outputs.version }}\` (slim) or \`:${{ needs.bundles.outputs.version }}-full\` (dev tools included).
+
+          VS Code (openvscode-server) $(cat VSCODE_VERSION) inside.
+          NOTES
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.TAG }}
+          prerelease: ${{ needs.bundles.outputs.prerelease == 'true' }}
+          body_path: notes.md
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          files: |
+            dist/vs-code-mobile-linux-x64.tar.gz
+            dist/vs-code-mobile-linux-arm64.tar.gz
+            dist/vs-code-mobile-linux-armhf.tar.gz
+            dist/SHA256SUMS
+            install.sh
+
+  docker:
+    name: Docker (${{ matrix.target }})
+    needs: bundles
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [slim, full]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Tags
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository }}
+          flavor: |
+            latest=false
+            suffix=${{ matrix.target == 'full' && '-full' || '' }},onlatest=false
+          tags: |
+            type=semver,pattern={{version}},value=${{ env.TAG }}
+            type=semver,pattern={{major}}.{{minor}},value=${{ env.TAG }}
+            type=raw,value=${{ matrix.target == 'full' && 'full' || 'latest' }},suffix=,enable=${{ needs.bundles.outputs.prerelease != 'true' }}
+          labels: |
+            org.opencontainers.image.title=VS Code Mobile${{ matrix.target == 'full' && ' (full)' || '' }}
+            org.opencontainers.image.description=Mobile-first VS Code in the browser (openvscode-server)
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: ${{ matrix.target }}
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          secrets: github_token=${{ secrets.GITHUB_TOKEN }}
+          cache-from: type=gha,scope=${{ matrix.target }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.target }}

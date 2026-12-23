@@ -1,0 +1,108 @@
+{
+  "name": "vscode-mobile",
+  "displayName": "VS Code Mobile",
+  "description": "VS Code Mobile commands: Markdown preview in the same tab, import from other editors, VS Code updates.",
+  "version": "1.0.0",
+  "publisher": "vscode-mobile",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.80.0"
+  },
+  "extensionKind": [
+    "workspace"
+  ],
+  "main": "./extension.js",
+  "activationEvents": [],
+  "capabilities": {
+    "virtualWorkspaces": true,
+    "untrustedWorkspaces": {
+      "supported": true
+    }
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "vscodeMobile.import",
+        "title": "Import Settings & Extensions from VS Code, code-server, Cursor…",
+        "category": "VS Code Mobile"
+      },
+      {
+        "command": "vscodeMobile.update",
+        "title": "Check for Updates…",
+        "category": "VS Code Mobile"
+      },
+      {
+        "command": "vscodeMobile.markdownPreview",
+        "title": "Preview in This Tab",
+        "category": "Markdown",
+        "icon": "$(preview)"
+      },
+      {
+        "command": "vscodeMobile.markdownSource",
+        "title": "Show Source in This Tab",
+        "category": "Markdown",
+        "icon": "$(go-to-file)"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "vscodeMobile.markdownPreview",
+          "group": "navigation@-1",
+          "when": "config.vscodeMobile.markdownPreviewInSameTab && resourceExtname =~ /^\\.(md|markdown)$/i && activeEditor == 'workbench.editors.files.textFileEditor'"
+        },
+        {
+          "command": "vscodeMobile.markdownSource",
+          "group": "navigation@-1",
+          "when": "config.vscodeMobile.markdownPreviewInSameTab && activeCustomEditorId == 'vscode.markdown.preview.editor'"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "vscodeMobile.markdownPreview",
+          "when": "resourceExtname =~ /^\\.(md|markdown)$/i && activeEditor == 'workbench.editors.files.textFileEditor'"
+        },
+        {
+          "command": "vscodeMobile.markdownSource",
+          "when": "activeCustomEditorId == 'vscode.markdown.preview.editor'"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "VS Code Mobile",
+      "properties": {
+        "vscodeMobile.markdownPreviewInSameTab": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Markdown files get a **Preview** button that shows the preview **in the same tab** (and **Show Source** to switch back), instead of a preview beside the file. `Ctrl+Shift+V` does the same. Turn off to get VS Code's usual *Open Preview to the Side*."
+        }
+      }
+    },
+    "keybindings": [
+      {
+        "command": "vscodeMobile.markdownPreview",
+        "key": "ctrl+shift+v",
+        "mac": "cmd+shift+v",
+        "when": "config.vscodeMobile.markdownPreviewInSameTab && resourceExtname =~ /^\\.(md|markdown)$/i && activeEditor == 'workbench.editors.files.textFileEditor'"
+      },
+      {
+        "command": "vscodeMobile.markdownSource",
+        "key": "ctrl+shift+v",
+        "mac": "cmd+shift+v",
+        "when": "config.vscodeMobile.markdownPreviewInSameTab && activeCustomEditorId == 'vscode.markdown.preview.editor'"
+      },
+      {
+        "command": "editor.action.fontZoomIn",
+        "key": "ctrl+alt+shift+9"
+      },
+      {
+        "command": "editor.action.fontZoomOut",
+        "key": "ctrl+alt+shift+8"
+      },
+      {
+        "command": "editor.action.fontZoomReset",
+        "key": "ctrl+alt+shift+0"
+      }
+    ]
+  }
+}

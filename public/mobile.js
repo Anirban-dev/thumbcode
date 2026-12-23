@@ -1,0 +1,1904 @@
+/*
+ * VS Code Mobile mobile layer — injected into the VS Code workbench page.
+ * Loaded synchronously in <head>, before VS Code measures the window.
+ */
+(function () {
+  'use strict';
+  if (window.__vscodeMobile) return;
+
+  const SCRIPT = document.currentScript;
+
+  /* Responsive layout: wide screens get the normal desktop VS Code, untouched.
+   * Narrow screens (phones, or a phone in landscape) get the phone layout:
+   * phone-friendly VS Code defaults for this page load only (your own
+   * settings.json still wins, and the PC is not affected) plus the drawer UI
+   * below. Mobile settings can force either layout. */
+  const LAYOUT_KEY = 'vscode-mobile.layout'; // auto | phone | desktop
+  const PHONE_MQ = matchMedia('(max-width: 760px), (max-height: 500px) and (pointer: coarse)');
+  const layoutPref = () => localStorage.getItem(LAYOUT_KEY) || 'auto';
+  const wantPhone = () => layoutPref() === 'phone' || (layoutPref() === 'auto' && PHONE_MQ.matches);
+  const PHONE_AT_LOAD = wantPhone();
+  document.documentElement.classList.toggle('pk-phone', PHONE_AT_LOAD);
+
+  let WEBVIEW_PRE = ''; // .../webview/browser/pre/ (absolute), for the worker below
+  try {
+    const meta = document.getElementById('vscode-workbench-web-configuration');
+    const conf = JSON.parse(meta.getAttribute('data-settings'));
+    // Webviews are served by VS Code Mobile itself; VS Code needs that endpoint as an
+    // absolute URL (it derives the expected message origin from it).
+    if (conf.webviewEndpoint && conf.webviewEndpoint.startsWith('/')) {
+      // /__webview-2/ is a fresh, uncached URL for the patched webview page
+      // (VS Code caches the original for a year). See WEBVIEW_ALIAS in server.js.
+      conf.webviewEndpoint = location.origin + '/__webview-2' + conf.webviewEndpoint;
+    }
+    if (conf.webviewEndpoint && conf.webviewEndpoint.startsWith(location.origin)) WEBVIEW_PRE = conf.webviewEndpoint.replace(/\/?$/, '/');
+    if (PHONE_AT_LOAD) {
+      const phone = JSON.parse((SCRIPT && SCRIPT.dataset.phoneDefaults) || '{}');
+      conf.configurationDefaults = Object.assign({}, phone, conf.configurationDefaults);
+    }
+    const confText = JSON.stringify(conf);
+    meta.setAttribute('data-settings', confText);
+    // Ports, like code-server: VS Code detects servers started in the terminal
+    // and shows them in the Ports view ("Your application running on port
+    // 3000 is available"), but only when the page gives it a tunnel provider.
+    // Ours "forwards" a port by pointing at VS Code Mobile's proxy for it. The
+    // options are JSON in the page, and these are functions, so they are added
+    // when workbench.js parses that JSON (once, then JSON.parse is restored).
+    const portUrl = (port) => new URL(((SCRIPT && SCRIPT.dataset.proxyTemplate) || '/proxy/{{port}}/').replace('{{port}}', port), location.href).href;
+    const tunnelProvider = {
+      tunnelFactory: async (opts) => ({
+        remoteAddress: opts.remoteAddress,
+        localAddress: portUrl(opts.remoteAddress.port),
+        privacy: 'private',
+        protocol: opts.protocol || 'http',
+        onDidDispose: () => ({ dispose() {} }),
+        dispose() {},
+      }),
+      features: { elevation: false, public: false, privacyOptions: [] },
+    };
+    // Extensions asking for a URL a browser can open (vscode.env.asExternalUri:
+    // Live Server, Jupyter, …) get the proxy URL for localhost ports.
+    const resolveExternalUri = async (uri) => {
+      const m = /^(https?):\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]):(\d+)(\/[^?#]*)?(\?[^#]*)?(#.*)?$/.exec(uri.toString(true));
+      // not VS Code Mobile's own address (VS Code also passes the forwarded URLs here)
+      if (!m || m[2] === location.hostname || `${m[2]}:${m[3]}` === location.host) return uri;
+      const x = new URL(portUrl(m[3]).replace(/\/$/, '') + (m[4] || '/') + (m[5] || '') + (m[6] || ''));
+      return uri.with({ scheme: x.protocol.slice(0, -1), authority: x.host, path: x.pathname, query: x.search.slice(1), fragment: x.hash.slice(1) });
+    };
+    const realParse = JSON.parse;
+    JSON.parse = function (text, ...rest) {
+      const v = realParse.call(this, text, ...rest);
+      if (text === confText && v && typeof v === 'object') {
+        JSON.parse = realParse;
+        v.tunnelProvider = tunnelProvider;
+        v.resolveExternalUri = resolveExternalUri;
+      }
+      return v;
+    };
+  } catch { /* not the workbench page */ }
+
+  const SRC = (SCRIPT && SCRIPT.src) || '';
+  const BASE = SRC ? SRC.replace(/mobile\.js(\?.*)?$/, '') : '/__vscode-mobile/';
+  // VS Code picks Mac keybindings only when the UA says "Macintosh" (iPad desktop mode).
+  const IS_MAC = /Macintosh/.test(navigator.userAgent);
+  const IS_TOUCH = matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
+
+  /* ================================================================ */
+  /* Config                                                            */
+  /* ================================================================ */
+
+  const DEFAULTS = {
+    barMode: 'keyboard', // keyboard (only while the phone keyboard is open) | touch | always | off
+    rows: [
+      (IS_MAC ? 'esc tab ctrl cmd alt shift' : 'esc tab ctrl alt shift') + ' undo redo copy paste find palette menu',
+      'kbd pad { } ( ) [ ] ; = " \' < > / \\ | & ! : , . _ - + * # $ % ` ~ ^ @ ? bksp enter',
+    ],
+    arrows: true,
+    keyHeight: 40,
+    haptics: true,
+    editorZoom: true, // pinch / Ctrl + wheel on the editor zooms its text
+    gestures: true,
+    repeat: true,
+  };
+  const STORE_KEY = 'vscode-mobile.config.v1';
+  let cfg = load();
+
+  function load() {
+    let saved = {};
+    try { saved = JSON.parse(localStorage.getItem(STORE_KEY) || '{}'); } catch { /* reset */ }
+    // v3: on phones/tablets the key bar shows only while the keyboard is open
+    if (!saved.v3) { if (saved.barMode === 'touch' || (IS_TOUCH && saved.barMode === 'always')) saved.barMode = 'keyboard'; saved.v3 = true; }
+    // v4: the bar no longer shows without the keyboard (the usual reason to
+    // switch it off), so switch it back on once.
+    if (!saved.v4) { if (IS_TOUCH && saved.barMode === 'off') saved.barMode = 'keyboard'; saved.v4 = true; }
+    return Object.assign({}, DEFAULTS, saved);
+  }
+  function save() { localStorage.setItem(STORE_KEY, JSON.stringify(cfg)); }
+
+  /* ================================================================ */
+  /* Viewport: keep VS Code above the key bar and the soft keyboard    */
+  /* ================================================================ */
+
+  let reserved = 0; // px at the bottom taken by the key bar
+  const ihDesc = Object.getOwnPropertyDescriptor(window, 'innerHeight') ||
+    Object.getOwnPropertyDescriptor(Window.prototype, 'innerHeight');
+  const vv = window.visualViewport;
+  const vvDesc = vv && Object.getOwnPropertyDescriptor(VisualViewport.prototype, 'height');
+
+  const realInnerHeight = () => (ihDesc && ihDesc.get ? ihDesc.get.call(window) : document.documentElement.clientHeight);
+  const realVVHeight = () => (vvDesc ? vvDesc.get.call(vv) : realInnerHeight());
+
+  try {
+    Object.defineProperty(window, 'innerHeight', {
+      configurable: true, enumerable: true,
+      get() { return Math.max(120, realInnerHeight() - reserved); },
+    });
+  } catch (e) { console.warn('[vscode-mobile] cannot patch innerHeight', e); }
+  if (vv && vvDesc) {
+    // iOS: VS Code sizes the workbench from visualViewport.
+    try {
+      Object.defineProperty(vv, 'height', {
+        configurable: true, enumerable: true,
+        get() { return Math.max(120, realVVHeight() - reserved); },
+      });
+    } catch (e) { console.warn('[vscode-mobile] cannot patch visualViewport', e); }
+  }
+
+  let ownResize = false;
+  function relayout() {
+    ownResize = true;
+    window.dispatchEvent(new Event('resize'));
+    ownResize = false;
+  }
+
+  let baseline = realVVHeight();
+  let lastOrientation = screen.orientation ? screen.orientation.type : window.orientation;
+  // The page asks the browser to shrink itself above the on-screen keyboard
+  // (interactive-widget=resizes-content, set by server.js), so the key bar,
+  // sitting at the bottom of the page, lands right on top of the keyboard.
+  // (The VirtualKeyboard API's overlay mode is NOT used: Brave reports keyboard
+  // numbers that don't match the screen, which left a blank band.)
+  // The phone keyboard can only be up while a text field has focus. With no
+  // field focused it is certainly down, so re-measure the full height then.
+  // (A stale full height, e.g. measured while the address bar was hidden,
+  // would otherwise look like an open keyboard.)
+  function keyboardOpen() {
+    const o = screen.orientation ? screen.orientation.type : window.orientation;
+    if (o !== lastOrientation) { lastOrientation = o; baseline = realVVHeight(); }
+    const h = realVVHeight();
+    const el = document.activeElement;
+    if (!IS_TOUCH || !isEditable(el) || (inOwnUi(el) && el !== catcher)) { baseline = h; return false; }
+    if (h > baseline) baseline = h;
+    return baseline - h > 150;
+  }
+
+  /* ================================================================ */
+  /* Key synthesis                                                     */
+  /* ================================================================ */
+
+  const OWN = new WeakSet(); // events we created; our interceptors ignore them
+  const SPECIAL = {
+    Escape: ['Escape', 27], Tab: ['Tab', 9], Enter: ['Enter', 13], Backspace: ['Backspace', 8],
+    Delete: ['Delete', 46], ArrowLeft: ['ArrowLeft', 37], ArrowUp: ['ArrowUp', 38],
+    ArrowRight: ['ArrowRight', 39], ArrowDown: ['ArrowDown', 40], Home: ['Home', 36], End: ['End', 35],
+    PageUp: ['PageUp', 33], PageDown: ['PageDown', 34], Insert: ['Insert', 45], ' ': ['Space', 32],
+  };
+  for (let i = 1; i <= 12; i++) SPECIAL['F' + i] = ['F' + i, 111 + i];
+  const PUNCT = {
+    '`': ['Backquote', 192, '~'], '-': ['Minus', 189, '_'], '=': ['Equal', 187, '+'],
+    '[': ['BracketLeft', 219, '{'], ']': ['BracketRight', 221, '}'], '\\': ['Backslash', 220, '|'],
+    ';': ['Semicolon', 186, ':'], "'": ['Quote', 222, '"'], ',': ['Comma', 188, '<'],
+    '.': ['Period', 190, '>'], '/': ['Slash', 191, '?'],
+  };
+  const SHIFTED = {};
+  for (const [base, [, , up]] of Object.entries(PUNCT)) SHIFTED[up] = base;
+  ')!@#$%^&*('.split('').forEach((c, i) => { SHIFTED[c] = String(i); });
+
+  // -> { key, code, keyCode, shift }
+  function keyInfo(key) {
+    if (SPECIAL[key]) return { key, code: SPECIAL[key][0], keyCode: SPECIAL[key][1], shift: false };
+    if (/^[a-z]$/i.test(key)) {
+      const up = key.toUpperCase();
+      return { key, code: 'Key' + up, keyCode: up.charCodeAt(0), shift: key !== key.toLowerCase() };
+    }
+    if (/^[0-9]$/.test(key)) return { key, code: 'Digit' + key, keyCode: 48 + Number(key), shift: false };
+    if (PUNCT[key]) return { key, code: PUNCT[key][0], keyCode: PUNCT[key][1], shift: false };
+    if (SHIFTED[key] !== undefined) {
+      const b = keyInfo(SHIFTED[key]);
+      return { key, code: b.code, keyCode: b.keyCode, shift: true };
+    }
+    return { key, code: '', keyCode: 0, shift: false };
+  }
+
+  function makeKeyEvent(type, init, keyCode) {
+    const e = new KeyboardEvent(type, init);
+    try {
+      Object.defineProperty(e, 'keyCode', { get: () => keyCode });
+      Object.defineProperty(e, 'which', { get: () => keyCode });
+    } catch { /* ignore */ }
+    OWN.add(e);
+    return e;
+  }
+
+  function target() {
+    let el = document.activeElement || document.body;
+    if (el.closest && el.closest('.vscm-ui')) el = lastEditable || document.body;
+    return el;
+  }
+
+  // spec: { key, ctrl, alt, shift, meta }. Returns true if someone handled it.
+  function sendKey(spec, to) {
+    const info = keyInfo(spec.key);
+    const shift = !!(spec.shift || info.shift);
+    let key = info.key;
+    if (/^[a-z]$/i.test(key)) key = shift ? key.toUpperCase() : key.toLowerCase();
+    const init = {
+      key, code: info.code, bubbles: true, cancelable: true, composed: true, view: window,
+      ctrlKey: !!spec.ctrl, altKey: !!spec.alt, shiftKey: shift, metaKey: !!spec.meta,
+    };
+    const el = to || target();
+    const down = makeKeyEvent('keydown', init, info.keyCode);
+    el.dispatchEvent(down);
+    el.dispatchEvent(makeKeyEvent('keyup', init, info.keyCode));
+    return down.defaultPrevented;
+  }
+
+  // 'mod+shift+z' -> spec. "mod" is Cmd on Mac keybindings, Ctrl elsewhere.
+  function parseCombo(combo) {
+    const parts = combo.split('+');
+    let key = parts.pop();
+    if (key === '' ) key = '+';
+    if (key === 'space') key = ' ';
+    const spec = { key };
+    for (const p of parts) {
+      if (p === 'mod') spec[IS_MAC ? 'meta' : 'ctrl'] = true;
+      else if (p === 'cmd') spec.meta = true;
+      else spec[p] = true;
+    }
+    return spec;
+  }
+
+  function isEditable(el) {
+    return !!el && (el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && !/^(checkbox|radio|button|submit|range)$/.test(el.type)) || el.isContentEditable || !!el.editContext);
+  }
+
+  function insertText(text) {
+    const el = target();
+    if (el && el.editContext) {
+      // Monaco's EditContext mode: feed it a textupdate like the browser would.
+      try {
+        const ec = el.editContext;
+        const s = ec.selectionStart, e = ec.selectionEnd, end = s + text.length;
+        ec.updateText(s, e, text);
+        ec.updateSelection(end, end);
+        ec.dispatchEvent(new TextUpdateEvent('textupdate', {
+          updateRangeStart: s, updateRangeEnd: e, text, selectionStart: end, selectionEnd: end,
+        }));
+        return true;
+      } catch (err) { console.warn('[vscode-mobile] editContext insert failed', err); }
+    }
+    if (isEditable(el)) {
+      if (document.activeElement !== el) el.focus({ preventScroll: true });
+      if (document.execCommand('insertText', false, text)) return true;
+    }
+    for (const ch of text) sendKey({ key: ch });
+    return false;
+  }
+
+  // Keys that need a fallback when no keybinding consumed them (plain inputs etc.).
+  function pressKey(spec) {
+    if (sendKey(spec)) return;
+    if (spec.ctrl || spec.alt || spec.meta) return;
+    const el = target();
+    if (!isEditable(el)) return;
+    switch (spec.key) {
+      case 'Enter': insertText('\n'); break;
+      case 'Tab': if (el.tagName === 'TEXTAREA') insertText('\t'); break;
+      case 'Backspace': document.execCommand('delete'); break;
+      case 'Delete': document.execCommand('forwardDelete'); break;
+      case 'ArrowLeft': case 'ArrowRight': case 'Home': case 'End':
+        if (typeof el.selectionStart === 'number') moveCaret(el, spec.key, spec.shift);
+        break;
+    }
+  }
+
+  function moveCaret(el, key, extend) {
+    const len = el.value.length;
+    let { selectionStart: s, selectionEnd: e, selectionDirection: d } = el;
+    let focus = d === 'backward' ? s : e;
+    const anchor = d === 'backward' ? e : s;
+    if (key === 'ArrowLeft') focus = Math.max(0, (extend || s === e ? focus : s) - (extend || s === e ? 1 : 0));
+    else if (key === 'ArrowRight') focus = Math.min(len, (extend || s === e ? focus : e) + (extend || s === e ? 1 : 0));
+    else if (key === 'Home') focus = 0;
+    else if (key === 'End') focus = len;
+    if (extend) el.setSelectionRange(Math.min(anchor, focus), Math.max(anchor, focus), focus < anchor ? 'backward' : 'forward');
+    else el.setSelectionRange(focus, focus);
+  }
+
+  /* ================================================================ */
+  /* Sticky modifiers                                                  */
+  /* ================================================================ */
+
+  const mods = { ctrl: 0, alt: 0, shift: 0, meta: 0 }; // 0 off, 1 one-shot, 2 locked
+  const anyMod = () => mods.ctrl || mods.alt || mods.shift || mods.meta;
+  const modSpec = () => ({ ctrl: !!mods.ctrl, alt: !!mods.alt, shift: !!mods.shift, meta: !!mods.meta });
+  function consumeMods() {
+    let changed = false;
+    for (const k in mods) if (mods[k] === 1) { mods[k] = 0; changed = true; }
+    if (changed) renderMods();
+  }
+  function cycleMod(m) {
+    mods[m] = (mods[m] + 1) % 3;
+    renderMods();
+  }
+  function renderMods() {
+    document.querySelectorAll('.pk-key[data-mod]').forEach((b) => {
+      const s = mods[b.dataset.mod];
+      b.classList.toggle('armed', s === 1);
+      b.classList.toggle('locked', s === 2);
+    });
+  }
+
+  // Soft keyboard letters (+ sticky Ctrl/Alt) => real shortcuts, e.g. Ctrl then "c".
+  document.addEventListener('beforeinput', (e) => {
+    if (!(mods.ctrl || mods.alt || mods.meta) || inOwnUi(e.target)) return;
+    if (e.data && e.data.length >= 1 && /^insert(Text|CompositionText)$/.test(e.inputType)) {
+      const ch = e.data.slice(-1);
+      if (e.cancelable) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        sendKey(Object.assign(modSpec(), { key: ch }));
+        consumeMods();
+      } else {
+        // Composition (e.g. Gboard suggestions): let the letter land, then remove it.
+        const spec = Object.assign(modSpec(), { key: ch });
+        consumeMods();
+        const el = e.target;
+        setTimeout(() => {
+          try { el.blur(); el.focus({ preventScroll: true }); } catch { /* ignore */ }
+          sendKey({ key: 'Backspace' });
+          sendKey(spec);
+        }, 0);
+      }
+    }
+  }, true);
+
+  // Hardware keyboard + sticky modifiers.
+  document.addEventListener('keydown', (e) => {
+    if (OWN.has(e) || !anyMod() || inOwnUi(e.target)) return;
+    if (e.key === 'Unidentified' || e.keyCode === 229 || /^(Control|Alt|Shift|Meta)$/.test(e.key)) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    sendKey({
+      key: e.key, ctrl: e.ctrlKey || !!mods.ctrl, alt: e.altKey || !!mods.alt,
+      shift: e.shiftKey || !!mods.shift, meta: e.metaKey || !!mods.meta,
+    });
+    consumeMods();
+  }, true);
+
+  /* ================================================================ */
+  /* Actions                                                           */
+  /* ================================================================ */
+
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  async function waitFor(fn, timeout = 1500) {
+    const t0 = Date.now();
+    while (Date.now() - t0 < timeout) { const v = fn(); if (v) return v; await sleep(30); }
+    return null;
+  }
+
+  // Runs any command by its palette title (for commands with no default shortcut).
+  async function runPalette(title, submit = true) {
+    sendKey({ key: 'F1' });
+    const input = await waitFor(() => {
+      const el = document.activeElement;
+      return el && el.tagName === 'INPUT' && el.closest('.quick-input-widget') ? el : null;
+    });
+    if (!input) return toast('Command palette did not open');
+    if (title) insertText(title);
+    if (!submit) return;
+    await sleep(300);
+    sendKey({ key: 'Enter' });
+  }
+
+  function combo(c) { sendKey(parseCombo(c)); }
+  // A workbench-wide shortcut (toggle side bar, …) sent to a neutral part of
+  // VS Code, not to what has focus: the terminal or a text box would otherwise
+  // take the key (Ctrl+B in a terminal goes to the shell). Focus stays put.
+  function wbCombo(c) {
+    const el = document.querySelector('.monaco-workbench .part.statusbar') || document.querySelector('.monaco-workbench') || document.body;
+    sendKey(parseCombo(c), el);
+  }
+
+  async function paste() {
+    let text = '';
+    try { text = await navigator.clipboard.readText(); } catch (e) {
+      return toast('Clipboard blocked: allow clipboard access for this site (needs HTTPS)');
+    }
+    if (!text) return;
+    const el = target();
+    try {
+      const dt = new DataTransfer();
+      dt.setData('text/plain', text);
+      const ev = new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true });
+      el.dispatchEvent(ev);
+      if (ev.defaultPrevented) return;
+    } catch { /* fall through */ }
+    insertText(text);
+  }
+
+  function clip(kind) {
+    const el = target();
+    if (el !== document.activeElement) el.focus({ preventScroll: true });
+    if (!document.execCommand(kind)) combo('mod+' + (kind === 'copy' ? 'c' : 'x'));
+    if (kind === 'copy') toast('Copied');
+  }
+
+  let lastEditable = null;
+  document.addEventListener('focusin', (e) => {
+    if (isEditable(e.target) && !inOwnUi(e.target)) lastEditable = e.target;
+  }, true);
+
+  function toggleKeyboard() {
+    const el = deepActive(); // (also inside a webview, e.g. Claude Code's box)
+    if (kbOpen && isEditable(el)) { el.blur(); return; }
+    showKeyboard();
+  }
+
+  function showKeyboard() {
+    const visible = (e) => e && e.isConnected && !inOwnUi(e) && e.getClientRects().length > 0 && !e.readOnly && !e.disabled;
+    const pick = (sel) => [...document.querySelectorAll(sel)].find(visible);
+    const EDIT = '.monaco-editor .native-edit-context, .monaco-editor textarea.inputarea';
+    const t = (visible(lastEditable) && lastEditable) ||
+      pick(`.monaco-editor.focused .native-edit-context, .monaco-editor.focused textarea.inputarea`) ||
+      pick(`.part.editor ${EDIT.replace(', ', ', .part.editor ')}`) ||   // an open file
+      pick('.xterm-helper-textarea') ||                                   // a terminal
+      pick(`${EDIT}, .monaco-workbench input:not([type=checkbox]):not([type=radio]), .monaco-workbench textarea`) || // chat, search, …
+      keyboardCatcher(); // nothing to type into on screen: the keyboard still opens; tap a field to type there
+    // Already focused but the keyboard was swiped away: re-focus to bring it back.
+    if (document.activeElement === t) t.blur();
+    t.focus({ preventScroll: true });
+  }
+
+  /* ⌨ button: tap = show/hide the keyboard. Double-tap = lock it as it is:
+   *  - locked closed: tapping into files, the terminal or text boxes does not
+   *    bring the keyboard up (fields get inputmode="none"; a hardware keyboard
+   *    still types)
+   *  - locked open: the keyboard comes back after every tap elsewhere
+   * A single tap unlocks and toggles. The lock is remembered (per device). */
+  // A tap waits a moment for a possible second tap, so a double-tap never
+  // flips the keyboard first: it only locks the state it is in right now.
+  const DOUBLE_TAP_MS = 300;
+  let kbTapTimer = null;
+  function kbButtonTap() {
+    if (cfg.kbLock) { // locked: one tap unlocks and toggles, no need to wait
+      const was = cfg.kbLock;
+      clearTimeout(kbTapTimer); kbTapTimer = null;
+      setKbLock(null);
+      if (was === 'closed') showKeyboard(); else { const el = deepActive(); if (isEditable(el)) el.blur(); }
+      toast('Keyboard unlocked');
+      return;
+    }
+    if (kbTapTimer) { // second tap: lock as it is now
+      clearTimeout(kbTapTimer); kbTapTimer = null;
+      setKbLock(kbOpen ? 'open' : 'closed');
+      toast(kbOpen ? 'Keyboard locked open (tap ⌨ to unlock)' : 'Keyboard locked closed (tap ⌨ to unlock)');
+      return;
+    }
+    kbTapTimer = setTimeout(() => { kbTapTimer = null; toggleKeyboard(); setTimeout(update, 400); }, DOUBLE_TAP_MS);
+  }
+
+  const noKbEls = new Set(); // every field we changed, also inside webview frames
+  function noKeyboard(el) {
+    if (!el || !isEditable(el) || el.dataset.pkIm !== undefined) return;
+    el.dataset.pkIm = el.getAttribute('inputmode') || '';
+    el.setAttribute('inputmode', 'none');
+    noKbEls.add(el);
+  }
+  // The focused element, looking inside (same-origin) frames such as webviews.
+  function deepActive() {
+    let el = document.activeElement;
+    try { while (el && el.tagName === 'IFRAME' && el.contentDocument) el = el.contentDocument.activeElement; } catch { /* cross-origin */ }
+    return el;
+  }
+  function setKbLock(mode) {
+    cfg.kbLock = mode; save();
+    for (const el of [...noKbEls, ...document.querySelectorAll('[data-pk-im]')]) {
+      if (el.dataset.pkIm === undefined) continue;
+      if (el.dataset.pkIm) el.setAttribute('inputmode', el.dataset.pkIm); else el.removeAttribute('inputmode');
+      delete el.dataset.pkIm;
+    }
+    noKbEls.clear();
+    if (mode === 'closed') {
+      const el = deepActive();
+      if (isEditable(el) && !inOwnUi(el)) { noKeyboard(el); el.blur(); el.focus({ preventScroll: true }); } // keep the cursor, drop the keyboard
+    }
+    if (kbFab) {
+      kbFab.classList.toggle('locked', !!mode);
+      kbFab.classList.toggle('locked-open', mode === 'open');
+      kbFab.classList.toggle('locked-closed', mode === 'closed');
+    }
+  }
+  function setupKbLock() {
+    document.addEventListener('focusin', (e) => { if (cfg.kbLock === 'closed' && !inOwnUi(e.target)) noKeyboard(e.target); }, true);
+    // Locked open: browsers only open the keyboard during a tap, so re-open it
+    // right after each tap that left it closed.
+    document.addEventListener('click', (e) => {
+      if (cfg.kbLock !== 'open' || inOwnUi(e.target)) return;
+      setTimeout(() => { if (!isEditable(document.activeElement) || !kbOpen) showKeyboard(); }, 0);
+    });
+    if (cfg.kbLock) setKbLock(cfg.kbLock);
+    // Webviews (Claude Code's chat box, other extension panels) are pages of
+    // their own inside frames, which the listeners above don't see. They're
+    // served from VS Code Mobile's own address, so the lock reaches into them too.
+    setInterval(guardFrames, 1000);
+  }
+
+  const guardedDocs = new WeakSet();
+  function guardFrames() {
+    const visit = (doc, depth) => {
+      if (!doc || depth > 3) return;
+      if (doc !== document && !guardedDocs.has(doc)) {
+        guardedDocs.add(doc);
+        const lock = (e) => {
+          if (cfg.kbLock !== 'closed') return;
+          const t = e.target;
+          const el = t && t.closest ? t.closest('textarea, input, [contenteditable=""], [contenteditable="true"], [contenteditable="plaintext-only"]') : null;
+          if (el) noKeyboard(el); // before focus moves there, so the keyboard stays shut
+        };
+        doc.addEventListener('pointerdown', lock, true);
+        doc.addEventListener('touchstart', lock, { capture: true, passive: true });
+        doc.addEventListener('focusin', lock, true);
+      }
+      for (const f of doc.querySelectorAll('iframe')) {
+        let inner = null;
+        try { inner = f.contentDocument; } catch { /* cross-origin: out of reach */ }
+        visit(inner, depth + 1);
+      }
+    };
+    visit(document, 0);
+  }
+
+  // An invisible field of our own, so the keyboard can open on any screen.
+  let catcher = null;
+  function keyboardCatcher() {
+    if (catcher) return catcher;
+    catcher = h('textarea', { id: 'pk-catcher', class: 'vscm-ui', 'aria-label': 'Keyboard', autocapitalize: 'off', autocomplete: 'off', autocorrect: 'off', spellcheck: 'false' });
+    catcher.addEventListener('input', () => { catcher.value = ''; toast('Tap a file, the terminal or a text box to type there'); });
+    document.body.append(catcher);
+    return catcher;
+  }
+
+  function fullscreen() {
+    if (document.fullscreenElement) document.exitFullscreen();
+    else if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => toast('Fullscreen not available'));
+    else toast('Fullscreen not supported here — use "Add to Home Screen"');
+  }
+
+  /* Key registry. Any single character is also a valid token (types it). */
+  const KEYS = {
+    esc: { label: 'Esc', key: 'Escape' },
+    tab: { label: '⇥', title: 'Tab', key: 'Tab', repeat: true },
+    ctrl: { label: 'Ctrl', mod: 'ctrl' },
+    alt: { label: 'Alt', mod: 'alt' },
+    shift: { label: '⇧', title: 'Shift', mod: 'shift' },
+    cmd: { label: '⌘', title: 'Cmd', mod: 'meta' },
+    up: { label: '↑', key: 'ArrowUp', repeat: true },
+    down: { label: '↓', key: 'ArrowDown', repeat: true },
+    left: { label: '←', key: 'ArrowLeft', repeat: true },
+    right: { label: '→', key: 'ArrowRight', repeat: true },
+    home: { label: 'Home', key: 'Home' },
+    end: { label: 'End', key: 'End' },
+    pgup: { label: 'PgUp', key: 'PageUp', repeat: true },
+    pgdn: { label: 'PgDn', key: 'PageDown', repeat: true },
+    bksp: { label: '⌫', title: 'Backspace', key: 'Backspace', repeat: true },
+    del: { label: 'Del', key: 'Delete', repeat: true },
+    enter: { label: '⏎', title: 'Enter', key: 'Enter', repeat: true },
+    space: { label: '␣', title: 'Space', text: ' ', repeat: true },
+    undo: { label: '↶', title: 'Undo', combo: 'mod+z', repeat: true },
+    redo: { label: '↷', title: 'Redo', combo: 'mod+shift+z', repeat: true },
+    copy: { label: 'Copy', run: () => clip('copy') },
+    cut: { label: 'Cut', run: () => clip('cut') },
+    paste: { label: 'Paste', run: paste },
+    selall: { label: 'All', title: 'Select all', combo: 'mod+a' },
+    selline: { label: 'Line', title: 'Select line', combo: 'mod+l', repeat: true },
+    selword: { label: 'Word', title: 'Add next occurrence', combo: 'mod+d', repeat: true },
+    find: { label: 'Find', combo: 'mod+f' },
+    replace: { label: 'Repl', title: 'Replace', combo: IS_MAC ? 'mod+alt+f' : 'mod+h' },
+    palette: { label: '⌘P', title: 'Command palette', key: 'F1' },
+    files: { label: 'Files', title: 'Go to file', combo: 'mod+p' },
+    save: { label: 'Save', combo: 'mod+s' },
+    comment: { label: '//', title: 'Toggle comment', combo: 'mod+/' },
+    format: { label: 'Fmt', title: 'Format document', combo: IS_MAC ? 'shift+alt+f' : 'ctrl+shift+i' },
+    suggest: { label: 'Sug', title: 'Trigger suggestions', combo: 'ctrl+space' },
+    fix: { label: 'Fix', title: 'Quick fix', combo: 'mod+.' },
+    def: { label: 'Def', title: 'Go to definition', key: 'F12' },
+    rename: { label: 'Ren', title: 'Rename symbol', key: 'F2' },
+    indent: { label: '→|', title: 'Indent', combo: 'mod+]', repeat: true },
+    outdent: { label: '|←', title: 'Outdent', combo: 'mod+[', repeat: true },
+    lineup: { label: '⇡L', title: 'Move line up', combo: 'alt+up', repeat: true },
+    linedown: { label: '⇣L', title: 'Move line down', combo: 'alt+down', repeat: true },
+    dupline: { label: 'Dup', title: 'Duplicate line', combo: 'shift+alt+down', repeat: true },
+    term: { label: '>_', title: 'Toggle terminal', combo: 'ctrl+`' },
+    side: { label: '▤', title: 'Toggle sidebar', combo: 'mod+b', wb: true },
+    ctrlc: { label: '^C', title: 'Ctrl+C (interrupt)', combo: 'ctrl+c' },
+    menu: { label: '☰', title: 'VS Code Mobile menu', run: () => openMenu() },
+    kbd: { label: '⌨', title: 'Show / hide keyboard', run: toggleKeyboard },
+    pad: { label: '✥', title: 'Drag to move the cursor (Shift to select)', pad: true },
+  };
+  for (let i = 1; i <= 12; i++) KEYS['f' + i] = { label: 'F' + i, key: 'F' + i };
+
+  function resolveToken(tok) {
+    if (KEYS[tok]) return KEYS[tok];
+    if ([...tok].length === 1) return { label: tok, text: tok, repeat: true };
+    return null;
+  }
+
+  function doKey(def) {
+    if (def.mod) { cycleMod(def.mod); return; }
+    if (def.run) { def.run(); consumeMods(); return; }
+    if (def.combo) { if (def.wb) wbCombo(def.combo); else sendKey(parseCombo(def.combo)); consumeMods(); return; }
+    if (def.key) { pressKey(Object.assign(modSpec(), { key: def.key })); consumeMods(); return; }
+    if (def.text !== undefined) {
+      if (mods.ctrl || mods.alt || mods.meta) sendKey(Object.assign(modSpec(), { key: def.text }));
+      else insertText(def.text);
+      consumeMods();
+    }
+  }
+
+  function buzz() { if (cfg.haptics && navigator.vibrate) try { navigator.vibrate(8); } catch { /* ignore */ } }
+
+  /* ================================================================ */
+  /* UI helpers                                                        */
+  /* ================================================================ */
+
+  function h(tag, attrs, ...kids) {
+    const el = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs || {})) {
+      if (k === 'class') el.className = v;
+      else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+      else if (v !== false && v != null) el.setAttribute(k, v === true ? '' : v);
+    }
+    for (const kid of kids.flat()) if (kid != null) el.append(kid.nodeType ? kid : String(kid));
+    return el;
+  }
+  const inOwnUi = (el) => !!(el && el.closest && el.closest('.vscm-ui'));
+
+  // Taps on our buttons must not steal focus (that would close the keyboard).
+  function keepFocus(el) {
+    el.addEventListener('mousedown', (e) => e.preventDefault());
+    return el;
+  }
+
+  let toastTimer;
+  function toast(msg) {
+    let t = document.getElementById('vscm-toast');
+    if (!t) { t = h('div', { id: 'vscm-toast', class: 'vscm-ui' }); document.body.append(t); }
+    t.textContent = msg;
+    t.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => t.classList.remove('show'), 1800);
+  }
+
+  function syncTheme() {
+    const wb = document.querySelector('.monaco-workbench');
+    if (!wb) return;
+    const cs = getComputedStyle(wb);
+    const v = (name, fb) => (cs.getPropertyValue(name).trim() || fb);
+    const root = document.documentElement.style;
+    root.setProperty('--pk-bg', v('--vscode-sideBar-background', v('--vscode-editor-background', '#1e1e1e')));
+    root.setProperty('--pk-fg', v('--vscode-foreground', '#ccc'));
+    root.setProperty('--pk-key', v('--vscode-input-background', v('--vscode-editorWidget-background', '#2d2d2d')));
+    root.setProperty('--pk-key-fg', v('--vscode-input-foreground', v('--vscode-foreground', '#ddd')));
+    root.setProperty('--pk-accent', v('--vscode-button-background', '#0e639c'));
+    root.setProperty('--pk-accent-fg', v('--vscode-button-foreground', '#fff'));
+    root.setProperty('--pk-border', v('--vscode-panel-border', v('--vscode-widget-border', 'rgba(128,128,128,.35)')));
+    root.setProperty('--pk-sheet', v('--vscode-editorWidget-background', v('--vscode-editor-background', '#252526')));
+  }
+
+  /* ================================================================ */
+  /* Key bar                                                           */
+  /* ================================================================ */
+
+  let bar, fab, kbOpen = false;
+
+  function buildKey(tok) {
+    const def = resolveToken(tok);
+    if (!def) return null;
+    const b = keepFocus(h('div', {
+      class: 'pk-key' + (def.mod ? ' pk-mod' : '') + (def.pad ? ' pk-pad' : '') + (def.label.length > 2 ? ' pk-wide' : ''),
+      role: 'button', title: def.title || def.label, 'aria-label': def.title || def.label,
+      'data-mod': def.mod || false,
+    }, def.label));
+    if (def.pad) { setupPad(b); return b; }
+
+    let timer = null, repeated = false;
+    const stop = () => { clearTimeout(timer); clearInterval(timer); timer = null; b.classList.remove('down'); };
+    b.addEventListener('pointerdown', () => {
+      repeated = false;
+      b.classList.add('down');
+      if (def.repeat && cfg.repeat) {
+        timer = setTimeout(() => {
+          repeated = true;
+          doKey(def); buzz();
+          timer = setInterval(() => doKey(def), 55);
+        }, 380);
+      }
+    });
+    b.addEventListener('pointerup', stop);
+    b.addEventListener('pointercancel', stop);
+    b.addEventListener('pointerleave', stop);
+    b.addEventListener('click', () => {
+      if (repeated) return;
+      buzz();
+      doKey(def);
+    });
+    return b;
+  }
+
+  // Trackpad key: drag horizontally/vertically to move the caret.
+  function setupPad(b) {
+    let sx = 0, sy = 0, active = false;
+    b.addEventListener('pointerdown', (e) => {
+      active = true; sx = e.clientX; sy = e.clientY;
+      b.setPointerCapture(e.pointerId);
+      b.classList.add('down');
+    });
+    b.addEventListener('pointermove', (e) => {
+      if (!active) return;
+      const STEP_X = 12, STEP_Y = 20;
+      const extend = { shift: !!mods.shift, ctrl: false, alt: false, meta: false };
+      while (e.clientX - sx > STEP_X) { sx += STEP_X; pressKey(Object.assign({ key: 'ArrowRight' }, extend)); }
+      while (sx - e.clientX > STEP_X) { sx -= STEP_X; pressKey(Object.assign({ key: 'ArrowLeft' }, extend)); }
+      while (e.clientY - sy > STEP_Y) { sy += STEP_Y; pressKey(Object.assign({ key: 'ArrowDown' }, extend)); }
+      while (sy - e.clientY > STEP_Y) { sy -= STEP_Y; pressKey(Object.assign({ key: 'ArrowUp' }, extend)); }
+    });
+    const end = () => { if (active) { active = false; b.classList.remove('down'); consumeMods(); } };
+    b.addEventListener('pointerup', end);
+    b.addEventListener('pointercancel', end);
+  }
+
+  function buildBar() {
+    if (bar) bar.remove();
+    bar = h('div', { id: 'vscm-bar', class: 'vscm-ui', role: 'toolbar', 'aria-label': 'Extra keys' });
+    bar.style.setProperty('--pk-h', cfg.keyHeight + 'px');
+    const rows = h('div', { class: 'pk-rows' });
+    for (const line of cfg.rows) {
+      const row = h('div', { class: 'pk-row' });
+      line.split(/\s+/).filter(Boolean).forEach((tok) => { const k = buildKey(tok); if (k) row.append(k); });
+      rows.append(row);
+    }
+    bar.append(rows);
+    if (cfg.arrows) {
+      const grid = h('div', { class: 'pk-arrows' });
+      ['pgup', 'up', 'pgdn', 'left', 'down', 'right'].forEach((t) => grid.append(buildKey(t)));
+      if (cfg.rows.length === 1) grid.classList.add('single');
+      bar.append(grid);
+    }
+    document.body.append(bar);
+    renderMods();
+    update();
+  }
+
+  let kbFab = null;
+  function buildFab() {
+    fab = keepFocus(h('div', { id: 'vscm-fab', class: 'vscm-ui', role: 'button', title: 'VS Code Mobile menu', onclick: () => openMenu() }, '☰'));
+    // Small button that brings up the phone keyboard (and with it the key bar).
+    kbFab = keepFocus(h('div', { id: 'vscm-kbfab', class: 'vscm-ui', role: 'button', title: 'Show keyboard',
+      onclick: () => { if (kbDragged) { kbDragged = false; return; } buzz(); kbButtonTap(); setTimeout(update, 400); } }, '⌨'));
+    makeDraggable(kbFab);
+    document.body.append(kbFab, fab);
+  }
+
+  // Drag the ⌨ button anywhere; its spot is remembered (per device).
+  let kbDragged = false;
+  let kbBase = 0; // px from the screen bottom where the free area starts (above keyboard + key bar)
+  function makeDraggable(el) {
+    let st = null;
+    el.addEventListener('pointerdown', (e) => {
+      const r = el.getBoundingClientRect();
+      st = { x: e.clientX, y: e.clientY, left: r.left, top: r.top, moved: false, id: e.pointerId };
+    });
+    // Listen on the document: a mouse or pen leaves the button on the first move.
+    document.addEventListener('pointermove', (e) => {
+      if (!st || e.pointerId !== st.id) return;
+      const dx = e.clientX - st.x, dy = e.clientY - st.y;
+      if (!st.moved && Math.hypot(dx, dy) < 8) return;
+      if (!st.moved) { st.moved = true; try { el.setPointerCapture(st.id); } catch { /* ignore */ } el.classList.add('dragging'); }
+      const w = document.documentElement.clientWidth;
+      const left = Math.min(Math.max(4, st.left + dx), w - el.offsetWidth - 4);
+      // not below the keyboard area, not above the screen
+      const top = Math.max(4, Math.min(st.top + dy, realInnerHeight() - kbBase - el.offsetHeight - 4));
+      el.style.left = left + 'px'; el.style.right = 'auto'; el.style.top = top + 'px'; el.style.bottom = 'auto';
+      e.preventDefault();
+    });
+    const end = () => {
+      if (!st) return;
+      if (st.moved) {
+        kbDragged = true; setTimeout(() => { kbDragged = false; }, 400);
+        el.classList.remove('dragging');
+        const r = el.getBoundingClientRect();
+        const w = document.documentElement.clientWidth;
+        // y = distance from the screen bottom, independent of the keyboard
+        cfg.kbPos = { x: r.left / Math.max(1, w - el.offsetWidth), y: Math.max(0, fullHeight() - r.bottom), v: 2 };
+        save();
+      }
+      st = null;
+    };
+    document.addEventListener('pointerup', end, true);
+    document.addEventListener('pointercancel', end, true);
+  }
+
+  // The ⌨ button stays where it is on the screen (default: centred near the
+  // bottom, or where you dragged it), keyboard open or not. The browser shrinks
+  // the page while the keyboard is up, so its spot is measured on the full,
+  // keyboard-closed height. Only when the keyboard + key bar would cover it does
+  // it move up, just far enough to sit above them (and VS Code's status bar).
+  const KB_DEFAULT_BOTTOM = 92;
+  let fullH = 0;
+  let fullOrient = null;
+  function fullHeight() {
+    const o = screen.orientation ? screen.orientation.type : window.orientation;
+    if (o !== fullOrient) { fullOrient = o; fullH = 0; }
+    if (!kbOpen || !fullH) fullH = realInnerHeight();
+    return fullH;
+  }
+  function placeKbFab(show) {
+    if (kbFab.classList.contains('dragging')) return;
+    const statusH = document.querySelector('.monaco-workbench .part.statusbar')?.offsetHeight || 0;
+    const size = kbFab.offsetWidth || 36;
+    const pageH = realInnerHeight();
+    const w = document.documentElement.clientWidth;
+    const pos = cfg.kbPos && cfg.kbPos.v === 2 ? cfg.kbPos : null;
+    let top = fullHeight() - (pos ? pos.y : KB_DEFAULT_BOTTOM) - size;
+    // highest free spot above the keyboard, key bar and status bar
+    const lowestTop = pageH - (kbBase || 0) - statusH - 8 - size;
+    top = Math.min(top, lowestTop);
+    // default: centred horizontally; after a drag: where you left it
+    const left = Math.min(Math.max(4, (pos ? pos.x : 0.5) * (w - size)), w - size - 4);
+    // Never cover other buttons: move up until clear of them.
+    const obstacles = [fab, burger, document.getElementById('pk-banner'),
+      ...document.querySelectorAll('.monaco-workbench .notifications-toasts .notification-toast-container')]
+      .filter((o) => o && o !== kbFab && o.getClientRects().length > 0 && !o.classList.contains('hidden'))
+      .map((o) => o.getBoundingClientRect());
+    for (let i = 0; i < 6; i++) {
+      const hit = obstacles.find((r) => left < r.right + 6 && left + size > r.left - 6 && top < r.bottom + 6 && top + size > r.top - 6);
+      if (!hit) break;
+      top = hit.top - size - 8;
+    }
+    kbFab.style.top = Math.max(4, top) + 'px';
+    kbFab.style.bottom = 'auto';
+    kbFab.style.left = left + 'px';
+    kbFab.style.right = 'auto';
+  }
+
+  function barWanted() {
+    switch (cfg.barMode) {
+      case 'always': return true;
+      case 'touch': return kbOpen; // legacy value: same as 'keyboard'
+      case 'keyboard': return kbOpen;
+      default: return false;
+    }
+  }
+
+  // Bottom gap between the layout viewport and the visible area (iOS keyboard).
+  function bottomGap() {
+    if (!vv) return 0;
+    return Math.max(0, realInnerHeight() - (realVVHeight() + vv.offsetTop));
+  }
+
+  // The ⌨ button is for phones (and touch-only tablets), not for PCs, even
+  // ones with a touch screen: they have a real keyboard and a mouse.
+  const kbButtonWanted = () => document.documentElement.classList.contains('pk-phone') ||
+    (matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches);
+
+  function update() {
+    if (!bar) return;
+    kbOpen = keyboardOpen();
+    const show = barWanted();
+    bar.classList.toggle('hidden', !show);
+    fab.classList.toggle('hidden', show || !IS_TOUCH);
+    // The ⌨ button is always there on touch devices: it shows the keyboard, or
+    // hides it again while it's open (then it sits just above the key bar).
+    kbFab.classList.toggle('hidden', !kbButtonWanted());
+    kbFab.classList.toggle('open', kbOpen);
+    kbFab.title = cfg.kbLock ? `Keyboard locked ${cfg.kbLock} (tap to unlock)` : (kbOpen ? 'Hide keyboard (double-tap: keep open)' : 'Show keyboard (double-tap: keep closed)');
+    // iOS Safari doesn't shrink the page for the keyboard: lift above it by the
+    // gap between the layout and the visible viewport.
+    const gap = bottomGap();
+    const shift = `translateY(${-gap}px)`;
+    bar.style.transform = shift;
+    fab.style.transform = shift;
+    const sheet = document.getElementById('vscm-sheet');
+    if (sheet) sheet.style.transform = shift;
+    kbBase = gap + (show ? bar.offsetHeight : 0);
+    placeKbFab(show);
+    const next = show ? bar.offsetHeight : 0;
+    if (next !== reserved) { reserved = next; relayout(); }
+    layoutPhone();
+    // iOS scrolls the page to reveal the caret; VS Code expects scrollTop 0.
+    if (document.scrollingElement && document.scrollingElement.scrollTop) document.scrollingElement.scrollTop = 0;
+  }
+
+  /* ================================================================ */
+  /* Editor zoom: pinch (touchscreen, touchpad) and Ctrl + wheel       */
+  /* ================================================================ */
+  // Zooms the editor text, nothing else: a two-finger pinch that starts on
+  // the editor, a touchpad pinch, or Ctrl + mouse wheel over the editor (one
+  // step per notch; plain scrolling still scrolls). Off with the "Zoom the
+  // editor" switch in Mobile Settings or ☰ → Editor Zoom.
+  //
+  // The zoom is VS Code's own editor font zoom (editor.action.fontZoomIn /
+  // Out / Reset, bound by the built-in VS Code Mobile extension to
+  // Ctrl+Alt+Shift+9 / 8 / 0, sent to the status bar so nothing is typed):
+  // 10% of the font size per step, for all editors. Nothing is scaled with
+  // CSS, so VS Code's layout stays right. ☰ → Reset Zoom goes back to normal.
+  const STEP = Math.log(1.1); // one zoom step ≈ 10%
+
+  const editorLines = (ed) => (ed || document.querySelector('.part.editor .editor-group-container.active .monaco-editor') ||
+    document.querySelector('.part.editor .monaco-editor'))?.querySelector('.view-lines');
+  const editorFontPx = (el) => (el ? parseFloat(getComputedStyle(el).fontSize) || 0 : 0);
+  // On the editor's visible area: VS Code keeps overlays (hovers, widgets)
+  // inside the editor element that can sit over the status bar or panel, so
+  // the points must also be inside the editor's own rectangle.
+  const editorAt = (t, pts) => {
+    const ed = t && t.closest && t.closest('.part.editor .monaco-editor');
+    if (!ed) return null;
+    const r = ed.getBoundingClientRect();
+    return pts.every((q) => q.clientX >= r.left && q.clientX <= r.right && q.clientY >= r.top && q.clientY <= r.bottom) ? ed : null;
+  };
+
+  function zoomSteps(n) {
+    for (let i = 0; i < Math.abs(n); i++) wbCombo(n > 0 ? 'ctrl+alt+shift+9' : 'ctrl+alt+shift+8');
+  }
+  const zoomReset = () => wbCombo('ctrl+alt+shift+0');
+
+  function setupEditorZoom() {
+    // Touch pinch. Its moves are stopped before VS Code sees them (it would
+    // scroll with two fingers), and the browser's page zoom is blocked.
+    // Zooming makes VS Code redraw its lines, which can remove the element
+    // the fingers started on; touch events keep going to that element and
+    // then no longer reach the document. So they are also caught on the
+    // element itself, and each event is handled once.
+    let pinch = null;
+    const seen = new WeakSet();
+    const dist = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+    // A pinch belongs to its two fingers. If their touchend never arrived
+    // (it can get lost with the removed element), touches from other fingers
+    // end it instead of zooming with it.
+    const ours = (e) => [...e.touches].some((t) => pinch.ids.includes(t.identifier));
+    const onMove = (e) => {
+      if (!pinch || seen.has(e)) return;
+      seen.add(e);
+      if (!ours(e)) { onEnd({ touches: [], type: 'stale' }); return; }
+      e.preventDefault(); e.stopPropagation();
+      if (e.touches.length < 2) return;
+      const want = Math.round(Math.log(dist(e.touches) / pinch.d0) / STEP);
+      if (want !== pinch.done) { zoomSteps(want - pinch.done); pinch.done = want; }
+    };
+    const onEnd = (e) => {
+      if (!pinch || seen.has(e) || e.touches.length >= 2) return;
+      seen.add(e);
+      const pc = pinch; pinch = null;
+      pc.el.removeEventListener('touchmove', onMove);
+      pc.el.removeEventListener('touchend', onEnd);
+      pc.el.removeEventListener('touchcancel', onEnd);
+      if (!pc.done) return;
+      // The font updates on VS Code's next layout: check a moment later.
+      setTimeout(() => {
+        if (editorFontPx(editorLines(pc.ed)) === pc.px) toast('Zoom did not respond: is the built-in VS Code Mobile extension enabled?');
+      }, 250);
+    };
+    document.addEventListener('touchstart', (e) => {
+      if (pinch && !ours(e)) onEnd({ touches: [], type: 'stale' });
+      if (!cfg.editorZoom || e.touches.length !== 2) return;
+      const ed = editorAt(e.target, [...e.touches]);
+      if (!ed) return;
+      if (pinch) onEnd({ touches: [], type: 'reset' });
+      pinch = { d0: Math.max(10, dist(e.touches)), done: 0, ed, el: e.target, px: editorFontPx(editorLines(ed)), ids: [...e.touches].map((t) => t.identifier) };
+      e.target.addEventListener('touchmove', onMove, { passive: false });
+      e.target.addEventListener('touchend', onEnd);
+      e.target.addEventListener('touchcancel', onEnd);
+      e.preventDefault();
+    }, { capture: true, passive: false });
+    document.addEventListener('touchmove', onMove, { capture: true, passive: false });
+    document.addEventListener('touchend', onEnd, true);
+    document.addEventListener('touchcancel', onEnd, true);
+
+    // Ctrl + wheel over the editor. A touchpad pinch arrives as Ctrl+wheel
+    // with small or fractional deltas and zooms smoothly; a mouse wheel sends
+    // whole notches (about 100-120, or line units): one step per notch.
+    let pad = 0, padDone = 0, padT = 0;
+    window.addEventListener('wheel', (e) => {
+      if (!cfg.editorZoom || !e.ctrlKey || !e.deltaY || !editorAt(e.target, [e])) return;
+      e.preventDefault(); e.stopPropagation();
+      if (e.deltaMode !== 0 || (Number.isInteger(e.deltaY) && Math.abs(e.deltaY) >= 50)) { zoomSteps(e.deltaY < 0 ? 1 : -1); return; }
+      pad -= e.deltaY / 100;
+      const want = Math.round(pad / STEP);
+      if (want !== padDone) { zoomSteps(want - padDone); padDone = want; }
+      clearTimeout(padT); padT = setTimeout(() => { pad = 0; padDone = 0; }, 300);
+    }, { capture: true, passive: false });
+  }
+
+  function toggleEditorZoom() {
+    cfg.editorZoom = !cfg.editorZoom; save();
+    toast(cfg.editorZoom ? 'Editor zoom on: pinch or Ctrl + scroll on the editor' : 'Editor zoom off');
+  }
+
+  /* ================================================================ */
+  /* Quick actions sheet                                               */
+  /* ================================================================ */
+
+  const p = (title, submit = true) => () => runPalette(title, submit);
+  const c = (k) => () => combo(k);
+  const MENU = [
+    ['Go', [
+      ['Commands', 'F1', () => sendKey({ key: 'F1' })],
+      ['Go to File', '⌘P', c('mod+p')],
+      ['Go to Symbol', '@', c('mod+shift+o')],
+      ['Go to Line', ':', c('ctrl+g')],
+      ['Explorer', '❐', c('mod+shift+e')],
+      ['Search', '⌕', c('mod+shift+f')],
+      ['Source Control', '⎇', c('ctrl+shift+g')],
+      ['Run & Debug', '▷', c('mod+shift+d')],
+      ['Extensions', '⊞', c('mod+shift+x')],
+    ]],
+    ['Edit', [
+      ['Save', '⤓', c('mod+s')],
+      ['Save All', '⇊', p('File: Save All')],
+      ['Format', '≡', () => KEYS.format && combo(KEYS.format.combo)],
+      ['Comment', '//', c('mod+/')],
+      ['Rename', 'F2', () => sendKey({ key: 'F2' })],
+      ['Quick Fix', '✦', c('mod+.')],
+      ['Definition', 'F12', () => sendKey({ key: 'F12' })],
+      ['References', '⇶', c('shift+F12')],
+      ['Word Wrap', '↩', c('alt+z')],
+    ]],
+    ['View', [
+      ['Sidebar', '▤', () => (isPhone() ? toggleDrawer() : wbCombo('mod+b'))],
+      ['Agents', '✦', () => toggleAgents()],
+      ['Terminal', '>_', c('ctrl+`')],
+      ['New Terminal', '+_', c('ctrl+shift+`')],
+      ['Panel', '▁', c('mod+j')],
+      ['Split Editor', '◫', c('mod+\\')],
+      ['Close Editor', '✕', p('View: Close Editor')],
+      ['Zen Mode', '◎', p('View: Toggle Zen Mode')],
+      ['Zoom In', 'A+', () => zoomSteps(1)],
+      ['Zoom Out', 'A−', () => zoomSteps(-1)],
+      ['Reset Zoom', 'A', zoomReset],
+      ['Fullscreen', '⛶', fullscreen],
+    ]],
+    ['Tools', [
+      ['Menu Bar', '≡', openAppMenu],
+      ['Settings', '⚙', c('mod+,')],
+      ['Shortcuts', '⌨', p('Preferences: Open Keyboard Shortcuts')],
+      ['Profiles', '☺', p('Profiles: ', false)],
+      ['Theme', '◐', p('Preferences: Color Theme')],
+      ['Run Task', '▶', p('Tasks: Run Task')],
+      ['Reload', '⟳', () => location.reload()],
+    ]],
+    ['VS Code Mobile', [
+      ['Key Bar', '⌨', () => { cfg.barMode = cfg.barMode === 'off' ? (IS_TOUCH ? 'keyboard' : 'always') : 'off'; save(); update(); toast(cfg.barMode === 'off' ? 'Key bar off' : 'Key bar on'); }],
+      ['Mobile Settings', '⚙', () => openSettings()],
+      ['Show Keyboard', '⌨', toggleKeyboard],
+      ['Editor Zoom', '⇲', toggleEditorZoom],
+      ['Import…', '⇩', () => openImport()],
+      ['Updates…', '⟳', () => openSettings('updates')],
+      ['Uninstall…', '⏏', () => openSettings('uninstall')],
+    ]],
+  ];
+
+  function closeSheet() {
+    const s = document.getElementById('vscm-sheet-wrap');
+    if (s) s.remove();
+  }
+
+  function openMenu() {
+    closeSheet();
+    const wrap = h('div', { id: 'vscm-sheet-wrap', class: 'vscm-ui' });
+    const backdrop = keepFocus(h('div', { class: 'pk-backdrop', onclick: closeSheet }));
+    const sheet = h('div', { id: 'vscm-sheet', class: 'pk-sheet' });
+    sheet.append(h('div', { class: 'pk-grip' }));
+    for (const [section, items] of MENU) {
+      sheet.append(h('div', { class: 'pk-section' }, section));
+      const grid = h('div', { class: 'pk-grid' });
+      for (const [label, icon, fn] of items) {
+        if (label === 'Split Editor' && isPhone()) continue; // one editor at a time on phones
+        grid.append(keepFocus(h('div', {
+          class: 'pk-item', role: 'button',
+          onclick: () => { closeSheet(); buzz(); setTimeout(fn, 30); },
+        }, h('span', { class: 'pk-icon' }, icon), h('span', { class: 'pk-label' }, label))));
+      }
+      sheet.append(grid);
+    }
+    wrap.append(backdrop, sheet);
+    document.body.append(wrap);
+    sheet.style.transform = `translateY(${-bottomGap()}px)`;
+  }
+
+  /* ================================================================ */
+  /* Settings panel                                                    */
+  /* ================================================================ */
+
+  function openSettings(focus) {
+    closeSheet();
+    document.getElementById('vscm-settings')?.remove();
+    const tokens = Object.keys(KEYS).join('  ');
+    const rowsArea = h('textarea', { class: 'pk-input', rows: 5, spellcheck: 'false', autocapitalize: 'off', autocomplete: 'off' });
+    rowsArea.value = cfg.rows.join('\n');
+    const mode = h('select', { class: 'pk-input' },
+      [['keyboard', 'Only while the keyboard is open'], ['always', 'Always (for desktops with a touch screen)'], ['off', 'Hidden']]
+        .map(([v, t]) => h('option', { value: v, selected: cfg.barMode === v }, t)));
+    const size = h('input', { type: 'range', min: 30, max: 60, value: cfg.keyHeight, class: 'pk-range' });
+    const check = (key, label) => {
+      const box = h('input', { type: 'checkbox', checked: !!cfg[key] });
+      return [h('label', { class: 'pk-check' }, box, ' ', label), box];
+    };
+    const [arrowsL, arrowsB] = check('arrows', 'Arrow-key cluster on the right');
+    const [hapL, hapB] = check('haptics', 'Vibrate on key press');
+    const [gesL, gesB] = check('gestures', 'Edge swipes (left: sidebar, right: terminal)');
+    const [repL, repB] = check('repeat', 'Hold a key to repeat it');
+    const [zoomL, zoomB] = check('editorZoom', 'Zoom the editor: pinch, or Ctrl + scroll (back to normal: ☰ → Reset Zoom or Ctrl+Alt+Shift+0)');
+    const layoutSel = h('select', { class: 'pk-input' },
+      [['auto', 'Automatic: phone layout on narrow screens'], ['phone', 'Always phone layout'], ['desktop', 'Always desktop layout']]
+        .map(([v, t]) => h('option', { value: v, selected: layoutPref() === v }, t)));
+    const aboutBox = h('div', { class: 'pk-reco', id: 'pk-about' }, h('p', { class: 'pk-help' }, 'Loading…'));
+    const updateBox = h('div', { class: 'pk-reco', id: 'pk-updates' }, h('p', { class: 'pk-help' }, 'Loading…'));
+
+    const panel = h('div', { id: 'vscm-settings', class: 'vscm-ui pk-modal' },
+      h('div', { class: 'pk-modal-card' },
+        h('div', { class: 'pk-modal-head' }, h('b', {}, 'VS Code Mobile settings'),
+          h('button', { class: 'pk-btn pk-ghost', onclick: () => panel.remove() }, '✕')),
+        h('div', { class: 'pk-modal-body' },
+          h('label', { class: 'pk-field' }, 'Show key bar', mode),
+          h('label', { class: 'pk-field' }, 'Key rows (one row per line, tokens separated by spaces)', rowsArea),
+          h('details', {}, h('summary', {}, 'Available tokens'),
+            h('p', { class: 'pk-help' }, tokens),
+            h('p', { class: 'pk-help' }, 'Any single character (like { or $) types that character. Ctrl/Alt/Shift: tap once = next key, tap twice = lock, three times = off. Example: tap Ctrl then press "c" on your keyboard.')),
+          h('label', { class: 'pk-field' }, 'Key height', size),
+          arrowsL, repL, hapL, gesL, zoomL,
+          h('div', { class: 'pk-section' }, 'Layout'),
+          h('label', { class: 'pk-field' }, 'VS Code layout', layoutSel),
+          h('p', { class: 'pk-help' }, 'The phone layout uses touch-friendly VS Code defaults on this device only (activity bar on top, no minimap, word wrap, bigger scrollbars, …). Anything in your settings.json still wins, and other devices keep the normal desktop layout. The ☰ button at the top left opens Explorer, Search, Git, Extensions and the other views as a full-screen drawer.'),
+          h('div', { class: 'pk-section' }, 'Updates'),
+          updateBox,
+          h('div', { class: 'pk-section' }, 'Import'),
+          h('p', { class: 'pk-help' }, 'Bring settings, keybindings, snippets and extensions over from code-server, VS Code, Cursor or another editor on this machine. On a PC: Command Palette (F1) → "VS Code Mobile: Import Settings & Extensions…".'),
+          h('button', { class: 'pk-btn', onclick: () => { panel.remove(); openImport(); } }, 'Import from another editor…'),
+          h('div', { class: 'pk-section' }, 'About & uninstall'),
+          aboutBox),
+        h('div', { class: 'pk-modal-foot' },
+          h('button', { class: 'pk-btn pk-ghost', onclick: () => { cfg = Object.assign({}, DEFAULTS); save(); buildBar(); panel.remove(); toast('Reset to defaults'); } }, 'Reset'),
+          h('button', {
+            class: 'pk-btn', onclick: () => {
+              cfg.barMode = mode.value;
+              cfg.rows = rowsArea.value.split('\n').map((s) => s.trim()).filter(Boolean).slice(0, 4);
+              if (!cfg.rows.length) cfg.rows = DEFAULTS.rows.slice();
+              cfg.keyHeight = Number(size.value);
+              cfg.arrows = arrowsB.checked; cfg.haptics = hapB.checked;
+              cfg.gestures = gesB.checked; cfg.repeat = repB.checked; cfg.editorZoom = zoomB.checked;
+              save(); buildBar(); panel.remove(); toast('Saved');
+              if (layoutSel.value !== layoutPref()) {
+                localStorage.setItem(LAYOUT_KEY, layoutSel.value);
+                if (wantPhone() !== PHONE_AT_LOAD) setTimeout(() => location.reload(), 400);
+              }
+            },
+          }, 'Save'))));
+    document.body.append(panel);
+    loadAbout(aboutBox);
+    loadUpdates(updateBox);
+    if (focus === 'uninstall') setTimeout(() => aboutBox.scrollIntoView({ block: 'center' }), 50);
+    if (focus === 'updates') setTimeout(() => updateBox.scrollIntoView({ block: 'center' }), 50);
+  }
+
+  async function loadAbout(box) {
+    let info;
+    try {
+      const r = await fetch(BASE + 'api/about', { credentials: 'same-origin' });
+      info = await r.json();
+      if (!r.ok) throw new Error(info.error || r.statusText);
+    } catch (e) {
+      box.textContent = 'Could not load: ' + e.message;
+      return;
+    }
+    box.textContent = '';
+    box.append(h('p', { class: 'pk-help' },
+      `VS Code Mobile ${info.version || ''} · VS Code ${info.vscode || '?'}`), h('p', { class: 'pk-help' }, `App: ${info.app}`), h('p', { class: 'pk-help' }, `Your data: ${info.data}`));
+    if (!info.installed) {
+      box.append(h('p', { class: 'pk-help' }, 'Running from a source folder (npm start), so there is nothing to uninstall here. Stop it and delete the folder to remove it.'));
+      return;
+    }
+    const purge = h('input', { type: 'checkbox' });
+    let armed = null;
+    const btn = h('button', {
+      class: 'pk-btn pk-danger', onclick: async () => {
+        if (!armed) {
+          btn.textContent = purge.checked ? 'Tap again: remove VS Code Mobile AND your data' : 'Tap again to uninstall';
+          armed = setTimeout(() => { armed = null; btn.textContent = 'Uninstall VS Code Mobile'; }, 5000);
+          return;
+        }
+        clearTimeout(armed);
+        btn.disabled = true; btn.textContent = 'Uninstalling…';
+        try {
+          const r = await fetch(BASE + 'api/uninstall', {
+            method: 'POST', credentials: 'same-origin',
+            headers: { 'content-type': 'application/json', 'x-vscode-mobile': '1' },
+            body: JSON.stringify({ purge: purge.checked }),
+          });
+          const out = await r.json();
+          if (!r.ok) throw new Error(out.error || r.status);
+          showUninstalled(out);
+        } catch (e) {
+          btn.disabled = false; btn.textContent = 'Uninstall VS Code Mobile'; armed = null;
+          toast('Uninstall failed: ' + e.message);
+        }
+      },
+    }, 'Uninstall VS Code Mobile');
+    box.append(
+      h('label', { class: 'pk-check' }, purge, ' Also delete my settings, extensions and logs'),
+      h('p', { class: 'pk-help' }, 'Your project files are never touched.'),
+      btn);
+  }
+
+  /* ================================================================ */
+  /* Updates (Mobile Settings → Updates, a banner, the Command Palette) */
+  /* ================================================================ */
+
+  const ago = (t) => { if (!t) return 'never'; const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} days ago`; };
+
+  async function loadUpdates(box) {
+    let u;
+    try { u = await api('api/update'); } catch (e) { box.textContent = 'Could not load: ' + e.message; return; }
+    box.textContent = '';
+    const status = u.pinned ? `pinned to ${u.pinned} (VSCODE_MOBILE_VSCODE_VERSION)`
+      : u.available ? `VS Code ${u.latest} is available`
+        : u.latest ? 'up to date' : u.error ? `could not check: ${u.error}` : 'not checked yet';
+    const pcStatus = u.appAvailable ? `${u.appLatest} is available` : u.appLatest ? 'up to date' : 'no release info';
+    box.append(h('p', {}, h('b', {}, `VS Code ${u.current || '?'}`), ` · ${status}`),
+      h('p', {}, h('b', {}, `VS Code Mobile ${u.appVersion || '?'}`), ` · ${pcStatus}`,
+        u.appAvailable && u.appUrl ? ' · ' : '', u.appAvailable && u.appUrl ? h('a', { href: u.appUrl, target: '_blank', rel: 'noopener' }, 'what\'s new') : ''),
+      h('p', { class: 'pk-help' }, `Checked ${ago(u.checkedAt)}. Sources: github.com/gitpod-io/openvscode-server and the VS Code Mobile releases.`));
+    const logBox = h('pre', { class: 'pk-log hidden' });
+    const row = h('div', { class: 'pk-row' });
+    const check = h('button', { class: 'pk-btn pk-ghost', onclick: async () => { check.disabled = true; check.textContent = 'Checking…'; try { await api('api/update/check', {}); } catch (e) { toast(e.message); } loadUpdates(box); } }, 'Check now');
+    row.append(check);
+    if (u.updateVia) {
+      box.append(row, h('p', { class: 'pk-help' }, `${u.available || u.appAvailable ? 'To update' : 'Updates come with'} ${u.updateVia}`));
+      return;
+    }
+    if (u.available) row.append(h('button', { class: 'pk-btn', onclick: () => startUpdate('vscode', box) }, `Update to ${u.latest}`));
+    if (u.installed) row.append(h('button', { class: u.appAvailable ? 'pk-btn' : 'pk-btn pk-ghost', onclick: () => startUpdate('vscode-mobile', box) }, u.appAvailable ? `Update VS Code Mobile to ${u.appLatest}` : 'Reinstall VS Code Mobile'));
+    else if (u.appAvailable) box.append(h('p', { class: 'pk-help' }, 'This copy runs from a source folder: update it with git pull, then restart (or install a release with install.sh).'));
+    const auto = h('input', { type: 'checkbox', checked: u.autoUpdate, disabled: u.autoUpdateFromEnv || !!u.pinned });
+    auto.addEventListener('change', async () => { try { await api('api/update/auto', { on: auto.checked }); toast(auto.checked ? 'VS Code updates itself when VS Code Mobile starts' : 'Automatic updates off'); } catch (e) { toast(e.message); } });
+    box.append(row,
+      h('label', { class: 'pk-check pk-nowrap' }, auto, h('span', {}, 'Update VS Code automatically when VS Code Mobile starts')),
+      h('p', { class: 'pk-help' }, 'Updating restarts VS Code: terminals restart, open files and unsaved changes are kept by the page, which then asks you to reload. Extensions update themselves from Open VSX.' + (u.autoUpdateFromEnv ? ' (Automatic updates are set by VSCODE_MOBILE_AUTO_UPDATE.)' : '')),
+      logBox);
+    if (u.job && u.job.running) followUpdate(box, logBox);
+  }
+
+  async function startUpdate(target, box) {
+    if (target === 'vscode' && !confirm('Update VS Code now? It restarts; your terminals restart too.')) return;
+    if (target === 'vscode-mobile' && !confirm('Update VS Code Mobile now? It stops and starts again; terminals restart.')) return;
+    try { await api('api/update', { target }); } catch (e) { return toast('Update failed: ' + e.message); }
+    const logBox = box.querySelector('.pk-log');
+    box.querySelectorAll('button').forEach((b) => { b.disabled = true; });
+    followUpdate(box, logBox);
+  }
+
+  function followUpdate(box, logBox) {
+    logBox.classList.remove('hidden');
+    const t = setInterval(async () => {
+      let u; try { u = await api('api/update'); } catch { logBox.textContent += '\n(reconnecting…)'; return; }
+      const j = u.job || {};
+      logBox.textContent = (j.log || []).join('\n'); logBox.scrollTop = logBox.scrollHeight;
+      if (j.running) return;
+      clearInterval(t);
+      if (j.ok && j.target === 'vscode') {
+        reloadBanner(`Updated to VS Code ${u.current}. Reload to use it.`);
+        logBox.after(h('button', { class: 'pk-btn', onclick: () => location.reload() }, 'Reload now'));
+      } else if (!j.ok) toast('Update did not finish; see the log');
+      if (box.isConnected && !(j.ok && j.target === 'vscode')) setTimeout(() => loadUpdates(box), 1500);
+    }, 1500);
+  }
+
+  // Once per version: a banner when a newer VS Code is out. And when the
+  // server switched versions under this page, a reload is needed.
+  function watchUpdates() {
+    let loaded = '';
+    const tick = async () => {
+      let hz; try { hz = await (await fetch(BASE + 'health', { credentials: 'same-origin' })).json(); } catch { return; }
+      if (!hz.version) return;
+      if (!loaded) loaded = hz.version;
+      else if (hz.version !== loaded && !document.getElementById('pk-banner')) reloadBanner(`VS Code was updated to ${hz.version}. Reload to use it.`);
+    };
+    tick(); setInterval(tick, 60000);
+    setTimeout(async () => {
+      let u; try { u = await api('api/update'); } catch { return; }
+      // A VS Code Mobile release brings its own tested VS Code, so it wins.
+      const pc = u.appAvailable;
+      const key = pc ? 'vscode-mobile-' + u.appLatest : u.latest;
+      if (!(pc || u.available) || localStorage.getItem('pk-update-seen') === key || document.getElementById('pk-banner')) return;
+      const b = h('div', { id: 'pk-banner', class: 'vscm-ui' },
+        h('span', {}, pc ? `VS Code Mobile ${u.appLatest} is available (you have ${u.appVersion}).` : `VS Code ${u.latest} is available (you have ${u.current}).`),
+        h('button', { class: 'pk-btn', onclick: () => { b.remove(); openSettings('updates'); } }, 'Update…'),
+        h('button', { class: 'pk-btn pk-ghost', onclick: () => { localStorage.setItem('pk-update-seen', key); b.remove(); } }, 'Later'));
+      document.body.append(keepFocus(b));
+    }, 15000);
+  }
+
+  /* ================================================================ */
+  /* Import from code-server / VS Code / Cursor … (first start + menu) */
+  /* ================================================================ */
+
+  const api = (p, body) => fetch(BASE + p, body === undefined ? { credentials: 'same-origin' } : {
+    method: 'POST', credentials: 'same-origin',
+    headers: { 'content-type': 'application/json', 'x-vscode-mobile': '1' }, body: JSON.stringify(body),
+  }).then(async (r) => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || r.statusText); return j; });
+
+  // Like Cursor's "Import from VS Code": asked once, when another editor's
+  // data is found on this machine.
+  function offerImport() {
+    const forced = sessionStorage.getItem('vscode-mobile-import');
+    sessionStorage.removeItem('vscode-mobile-import');
+    waitFor(() => document.querySelector('.monaco-workbench .part.editor'), 60000).then(() => setTimeout(async () => {
+      try {
+        const r = await api('api/import');
+        if (forced || r.offer || (r.job && r.job.running)) openImport({ first: !forced && r.offer, data: r });
+      } catch { /* not available */ }
+    }, 2500));
+  }
+
+  async function openImport(opt = {}) {
+    closeSheet();
+    document.getElementById('vscode-mobile-import')?.remove();
+    const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+    const list = h('div', { class: 'pk-sources' }, h('p', { class: 'pk-help' }, 'Looking for other editors…'));
+    const logBox = h('pre', { class: 'pk-log hidden' });
+    const whatBoxes = {};
+    const what = [['settings', 'Settings'], ['keybindings', 'Keybindings'], ['snippets', 'Snippets, user tasks, MCP servers & prompts'], ['extensions', 'Extensions']]
+      .map(([k, label]) => { const b = h('input', { type: 'checkbox', checked: true }); whatBoxes[k] = b; return h('label', { class: 'pk-check' }, b, ' ', label); });
+    const other = h('input', { class: 'pk-input', placeholder: '~/.local/share/code-server', autocapitalize: 'off', autocomplete: 'off', spellcheck: 'false' });
+    const go = h('button', { class: 'pk-btn' }, 'Import');
+    const skip = h('button', { class: 'pk-btn pk-ghost' }, opt.first ? 'Don\'t ask again' : 'Close');
+    const close = () => panel.remove();
+    let sources = [];
+    const render = () => {
+      list.textContent = '';
+      if (!sources.length) list.append(h('p', { class: 'pk-help' }, 'No other editor found on this machine. Type the folder of one below.'));
+      sources.forEach((src, i) => {
+        const radio = h('input', { type: 'radio', name: 'pk-src', value: String(i), checked: i === 0 });
+        const bits = [src.settings && plural(src.settings, 'setting'), src.keybindings && plural(src.keybindings, 'keybinding'),
+          src.snippets && plural(src.snippets, 'snippet file'), src.extensions.length && plural(src.extensions.length, 'extension')].filter(Boolean);
+        list.append(h('label', { class: 'pk-check pk-source' }, radio,
+          h('span', {}, h('b', {}, src.name), h('br'), h('span', { class: 'pk-help' }, bits.join(' · ') || 'nothing to import'), h('br'),
+            h('code', {}, src.user || src.ext))));
+      });
+    };
+    const panel = h('div', { id: 'vscode-mobile-import', class: 'vscm-ui pk-modal' },
+      h('div', { class: 'pk-modal-card' },
+        h('div', { class: 'pk-modal-head' }, h('b', {}, opt.first ? 'Import your editor setup?' : 'Import from another editor'),
+          h('button', { class: 'pk-btn pk-ghost', onclick: close }, '✕')),
+        h('div', { class: 'pk-modal-body' },
+          h('p', { class: 'pk-help' }, 'Copies settings, keybindings, snippets and extensions into VS Code Mobile. The other editor is not changed. A setting you already have here keeps your value. Extensions built for another CPU or a newer VS Code are installed from Open VSX instead.'),
+          h('div', { class: 'pk-section' }, 'From'), list,
+          h('details', {}, h('summary', {}, 'Another folder…'),
+            h('div', { class: 'pk-row' }, other, h('button', {
+              class: 'pk-btn pk-ghost', onclick: async () => {
+                try { const v = other.value.trim(); const r = await api('api/import?path=' + encodeURIComponent(v)); r.sources[0].input = v; sources = r.sources.concat(sources); render(); } catch (e) { toast(e.message); }
+              },
+            }, 'Look'))),
+          h('div', { class: 'pk-section' }, 'What'), what, logBox),
+        h('div', { class: 'pk-modal-foot' }, skip, go)));
+    document.body.append(panel);
+
+    let poll = null;
+    const follow = () => {
+      logBox.classList.remove('hidden');
+      go.disabled = true; go.textContent = 'Importing…';
+      clearInterval(poll);
+      poll = setInterval(async () => {
+        let j; try { j = await api('api/import/status'); } catch { return; }
+        logBox.textContent = (j.log || []).join('\n'); logBox.scrollTop = logBox.scrollHeight;
+        if (j.running) return;
+        clearInterval(poll);
+        go.disabled = false; go.textContent = 'Reload window'; go.onclick = () => location.reload();
+        skip.textContent = 'Close'; skip.onclick = close;
+      }, 800);
+    };
+    skip.onclick = async () => { if (opt.first) { try { await api('api/import/skip', {}); } catch { /* ignore */ } toast('You can import later: ☰ → Import…'); } close(); };
+    go.onclick = async () => {
+      const pick = panel.querySelector('input[name="pk-src"]:checked');
+      if (!pick) return toast('Pick where to import from');
+      const src = sources[Number(pick.value)];
+      const body = { source: src.input || src.id };
+      for (const k of Object.keys(whatBoxes)) body[k] = whatBoxes[k].checked;
+      try { await api('api/import', body); follow(); } catch (e) { toast('Import failed: ' + e.message); }
+    };
+
+    try {
+      const r = opt.data || await api('api/import');
+      sources = r.sources || [];
+      render();
+      if (r.job && r.job.running) follow();
+    } catch (e) { list.textContent = 'Could not look for editors: ' + e.message; }
+  }
+
+  function showUninstalled(out) {
+    document.getElementById('vscm-settings')?.remove();
+    document.body.append(h('div', { class: 'vscm-ui pk-done' },
+      h('div', { class: 'pk-modal-card' },
+        h('div', { class: 'pk-modal-head' }, h('b', {}, 'VS Code Mobile is uninstalled')),
+        h('div', { class: 'pk-modal-body' },
+          h('p', {}, 'The server has stopped and its files are removed.'),
+          out.kept ? h('p', { class: 'pk-help' }, `Your settings and extensions were kept in ${out.kept}. Reinstalling picks them up again.`) : h('p', { class: 'pk-help' }, 'Your settings and extensions were deleted too.'),
+          h('p', { class: 'pk-help' }, 'If you added VS Code Mobile to your container\'s startup script, remove those lines.'),
+          h('p', {}, 'You can close this tab.')))));
+  }
+
+  /* ================================================================ */
+  /* Gestures                                                          */
+  /* ================================================================ */
+
+  // Swipe a VS Code notification (pop-up or a row in the notifications list)
+  // sideways to dismiss it, like on Android. Uses VS Code's own clear button.
+  const NOTIF = '.notifications-toasts .notification-toast-container, .notifications-center .monaco-list-row';
+  function setupNotificationSwipe() {
+    let sw = null;
+    document.addEventListener('touchstart', (e) => {
+      const el = e.touches.length === 1 && e.target.closest && e.target.closest(NOTIF);
+      sw = el ? { el, x: e.touches[0].clientX, y: e.touches[0].clientY, dx: 0, on: false, dead: false } : null;
+    }, { passive: true, capture: true });
+    document.addEventListener('touchmove', (e) => {
+      if (!sw || sw.dead) return;
+      const t = e.touches[0];
+      const dx = t.clientX - sw.x, dy = t.clientY - sw.y;
+      if (!sw.on) {
+        if (Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx)) { sw.dead = true; return; } // scrolling
+        if (Math.abs(dx) < 12) return;
+        sw.on = true;
+        sw.el.style.transition = 'none';
+      }
+      sw.dx = dx;
+      sw.el.style.transform = `translateX(${dx}px)`;
+      sw.el.style.opacity = String(Math.max(0.2, 1 - Math.abs(dx) / sw.el.offsetWidth));
+      e.preventDefault();
+    }, { passive: false, capture: true });
+    const end = () => {
+      if (!sw || !sw.on) { sw = null; return; }
+      const { el, dx } = sw;
+      sw = null;
+      const gone = Math.abs(dx) > Math.min(100, el.offsetWidth * 0.3);
+      el.style.transition = 'transform .18s ease-out, opacity .18s ease-out';
+      if (!gone) { el.style.transform = ''; el.style.opacity = ''; return; }
+      buzz();
+      el.style.transform = `translateX(${dx > 0 ? '' : '-'}110%)`;
+      el.style.opacity = '0';
+      setTimeout(() => {
+        const close = el.querySelector('.codicon-notifications-clear') || el.querySelector('.codicon-notifications-hide');
+        if (close) close.click();
+        el.style.transition = ''; el.style.transform = ''; el.style.opacity = '';
+      }, 180);
+    };
+    document.addEventListener('touchend', end, { capture: true });
+    document.addEventListener('touchcancel', end, { capture: true });
+  }
+
+  function setupGestures() {
+    let start = null;
+    document.addEventListener('touchstart', (e) => {
+      if (!cfg.gestures || e.touches.length !== 1 || inOwnUi(e.target) || (e.target.closest && e.target.closest(NOTIF))) { start = null; return; }
+      const t = e.touches[0];
+      const w = document.documentElement.clientWidth;
+      const edge = t.clientX < 18 ? 'left' : t.clientX > w - 18 ? 'right' : null;
+      start = edge ? { x: t.clientX, y: t.clientY, edge, done: false } : null;
+    }, { passive: true, capture: true });
+    document.addEventListener('touchmove', (e) => {
+      if (!start || start.done) return;
+      const t = e.touches[0];
+      const dx = t.clientX - start.x, dy = t.clientY - start.y;
+      if (Math.abs(dy) > 50) { start = null; return; }
+      // Phone: the edges pull out the two drawers (files left, agents right).
+      if (start.edge === 'left' && dx > 70) { start.done = true; buzz(); if (isPhone()) setDrawer(auxOpen() ? null : 'left'); else wbCombo('mod+b'); }
+      if (start.edge === 'right' && dx < -70) { start.done = true; buzz(); if (isPhone()) setDrawer(sidebarOpen() ? null : 'right'); else combo('ctrl+`'); }
+    }, { passive: true, capture: true });
+  }
+
+  /* ================================================================ */
+  /* Phone layout: ☰ drawer for the side bar                           */
+  /* ================================================================ */
+
+  // The editor is the home screen. Two drawers slide over it:
+  //   left  (☰)  = VS Code's side bar: Explorer, Search, Git, Extensions…
+  //   right      = VS Code's secondary side bar: Chat / agents
+  // VS Code's own layout toggles (top right of the title bar) open them too.
+  // Only one is open at a time.
+  let burger = null;
+  let userDrawer = false;
+  let sidebarTapAt = 0;
+  const wb = () => document.querySelector('.monaco-workbench');
+  const sidebarOpen = () => { const w = wb(); return !!w && !w.classList.contains('nosidebar'); };
+  const auxOpen = () => { const w = wb(); return !!w && !w.classList.contains('noauxiliarybar'); };
+  const isPhone = () => document.documentElement.classList.contains('pk-phone');
+
+  // which: 'left', 'right' or null (both closed, the editor shows)
+  function setDrawer(which) {
+    if (sidebarOpen() !== (which === 'left')) wbCombo('mod+b');
+    if (auxOpen() !== (which === 'right')) wbCombo('ctrl+alt+b');
+    setTimeout(layoutPhone, 120);
+  }
+  function toggleDrawer() { buzz(); setDrawer(sidebarOpen() ? null : 'left'); }
+  function toggleAgents() { buzz(); if (isPhone()) setDrawer(auxOpen() ? null : 'right'); else wbCombo('ctrl+alt+b'); }
+
+  // VS Code's own application menu (File, Edit, …): its button is tucked away in
+  // the phone layout, so this opens it from the quick-actions sheet.
+  // VS Code's application menu (File, Edit, Selection, View, …). In the phone
+  // layout its ≡ button sits at the top of the drawer, so open the drawer first.
+  async function openAppMenu() {
+    const find = () => [...document.querySelectorAll('.monaco-workbench .menubar .menubar-menu-button')].find((e) => e.offsetWidth > 0);
+    if (!find() && !sidebarOpen()) { setDrawer('left'); await waitFor(find, 1500); }
+    const b = find();
+    if (!b) return runPalette('View: Toggle Menu Bar', false);
+    const r = b.getBoundingClientRect();
+    const opts = { bubbles: true, cancelable: true, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, pointerType: 'mouse' };
+    b.dispatchEvent(new PointerEvent('pointerdown', opts));
+    b.dispatchEvent(new MouseEvent('mousedown', opts));
+    b.dispatchEvent(new PointerEvent('pointerup', opts));
+    b.dispatchEvent(new MouseEvent('mouseup', opts));
+    b.dispatchEvent(new MouseEvent('click', opts));
+  }
+
+  // The side bar is drawn as a full-screen drawer between the title bar and
+  // the status bar; VS Code itself still decides what is in it.
+  function layoutPhone() {
+    if (!burger) return;
+    const phone = isPhone();
+    burger.classList.toggle('hidden', !phone || !wb());
+    if (!phone) return;
+    const title = document.querySelector('.monaco-workbench .part.titlebar');
+    const status = document.querySelector('.monaco-workbench .part.statusbar');
+    const tr = title && title.offsetHeight ? title.getBoundingClientRect() : null;
+    const top = tr ? tr.bottom : 0;
+    const bottom = status && status.offsetHeight ? status.getBoundingClientRect().top : window.innerHeight;
+    const root = document.documentElement.style;
+    root.setProperty('--pk-dtop', top + 'px');
+    root.setProperty('--pk-dh', Math.max(100, bottom - top) + 'px');
+    const bh = tr ? tr.height : 35;
+    burger.style.top = (tr ? tr.top : 0) + 'px';
+    burger.style.height = bh + 'px';
+    burger.style.width = Math.max(40, bh) + 'px';
+    burger.classList.toggle('open', sidebarOpen());
+  }
+
+  /* Webviews in the drawers (Claude Code, and any extension panel that is a
+   * webview view). VS Code doesn't put a webview inside its view: it keeps the
+   * page in a separate layer on top of the workbench and moves that layer over
+   * the view's slot. On a phone the drawers are raised above the editor
+   * (z-index 40), which put them above that layer too: the panel looked empty.
+   * So a webview layer that sits exactly over a slot inside an open drawer is
+   * raised just above the drawer. Editor webviews (Markdown preview…) stay
+   * below, so an open drawer still covers them. */
+  function raiseDrawerWebviews() {
+    const layers = [...document.querySelectorAll('.monaco-workbench > div > iframe.webview')].map((f) => f.parentElement);
+    if (!layers.length) return;
+    const drawers = isPhone() ? [...document.querySelectorAll('.monaco-workbench .part.sidebar, .monaco-workbench .part.auxiliarybar')].filter((d) => d.offsetWidth > 0) : [];
+    for (const layer of layers) {
+      let inDrawer = false;
+      const r = layer.getBoundingClientRect();
+      if (r.width > 0 && drawers.length) {
+        const same = (e) => { const q = e.getBoundingClientRect(); return Math.abs(q.left - r.left) < 2 && Math.abs(q.top - r.top) < 2 && Math.abs(q.width - r.width) < 3 && Math.abs(q.height - r.height) < 3; };
+        inDrawer = drawers.some((d) => [...d.querySelectorAll('.pane-body, .webview-view, .content, .composite')].some(same));
+      }
+      const z = inDrawer ? '41' : '';
+      if (layer.style.zIndex !== z) layer.style.zIndex = z;
+    }
+  }
+
+  /* One editor at a time on phones: no side-by-side split. Splits can still
+   * happen (Ctrl+\\, "Open to the Side", Markdown preview, an extension opening
+   * a diff beside your file, a layout restored from the PC), so whenever the
+   * editor area has more than one group, VS Code's own "Join All Editor Groups"
+   * puts everything back into one group, as tabs. Wider screens are untouched. */
+  let merging = false;
+  let mergeTimer = null;
+  const quickInputOpen = () => { const q = document.querySelector('.quick-input-widget'); return !!q && getComputedStyle(q).display !== 'none'; };
+  async function mergeSplits() {
+    if (!isPhone() || merging) return;
+    if (document.querySelectorAll('.monaco-workbench .part.editor .editor-group-container').length < 2) return;
+    if (quickInputOpen()) { scheduleMerge(800); return; } // you're using the palette: wait
+    merging = true;
+    document.documentElement.classList.add('pk-quiet'); // run it without the palette flashing
+    try { await runPalette('View: Join All Editor Groups'); await sleep(400); } finally {
+      document.documentElement.classList.remove('pk-quiet');
+      merging = false;
+    }
+  }
+  function scheduleMerge(ms = 300) { clearTimeout(mergeTimer); mergeTimer = setTimeout(mergeSplits, ms); }
+
+  function setupPhone() {
+    burger = keepFocus(h('div', { id: 'pk-burger', class: 'vscm-ui hidden', role: 'button', title: 'Explorer, Search, Git, Extensions…', onclick: toggleDrawer }, '☰'));
+    document.body.append(burger);
+    waitFor(() => wb() && document.querySelector('.monaco-workbench .part.editor'), 30000).then(() => {
+      const loadedAt = Date.now();
+      let was = { left: sidebarOpen(), right: auxOpen() };
+      // Start on the editor: VS Code restores the side bars (and opens Chat
+      // by default) as it starts up, so close them for the first few seconds.
+      const home = () => { if (isPhone() && (sidebarOpen() || auxOpen())) setDrawer(null); };
+      home();
+      new MutationObserver(() => {
+        const now = { left: sidebarOpen(), right: auxOpen() };
+        if (isPhone() && Date.now() - loadedAt < 4000 && !userDrawer) home();
+        // one drawer at a time: the one that just opened wins
+        else if (isPhone() && now.left && now.right) setDrawer(was.left ? 'right' : 'left');
+        was = now;
+        layoutPhone();
+        raiseDrawerWebviews();
+      }).observe(wb(), { attributes: true, attributeFilter: ['class'] });
+      layoutPhone();
+      // webview layers are added and moved (style) as direct children of the workbench
+      let queued = false;
+      new MutationObserver(() => {
+        if (queued) return;
+        queued = true;
+        requestAnimationFrame(() => { queued = false; raiseDrawerWebviews(); });
+      }).observe(wb(), { childList: true, subtree: false });
+      const watchLayers = new MutationObserver(() => raiseDrawerWebviews());
+      const watched = new WeakSet();
+      setInterval(() => {
+        for (const f of document.querySelectorAll('.monaco-workbench > div > iframe.webview')) {
+          const l = f.parentElement;
+          if (!watched.has(l)) { watched.add(l); watchLayers.observe(l, { attributes: true, attributeFilter: ['style'] }); }
+        }
+        raiseDrawerWebviews(); // also catches layers VS Code positioned before we watched them
+      }, 1000);
+      raiseDrawerWebviews();
+      const editorPart = document.querySelector('.monaco-workbench .part.editor');
+      if (editorPart) new MutationObserver(() => { if (isPhone()) scheduleMerge(); }).observe(editorPart, { childList: true, subtree: true });
+      scheduleMerge(1500); // a split layout restored from last time
+    });
+    // Once the person opens a drawer, startup no longer closes them.
+    // (☰, or VS Code's layout toggles at the top right of the title bar)
+    document.addEventListener('pointerdown', (e) => {
+      if (e.target === burger || (e.target.closest && e.target.closest('.monaco-workbench .titlebar .titlebar-right'))) userDrawer = true;
+    }, true);
+    // Opening a file from the drawer closes the drawer, like a phone app.
+    document.addEventListener('pointerup', (e) => {
+      if (e.target.closest && e.target.closest('.monaco-workbench .part.sidebar')) sidebarTapAt = Date.now();
+    }, true);
+    // (VS Code replaces the <title> element, so watch the whole <head>.)
+    let lastTitle = document.title;
+    new MutationObserver(() => {
+      if (document.title === lastTitle) return;
+      lastTitle = document.title;
+      if (isPhone() && sidebarOpen() && Date.now() - sidebarTapAt < 1500) { sidebarTapAt = 0; setTimeout(() => sidebarOpen() && wbCombo('mod+b'), 80); }
+    }).observe(document.head, { childList: true, characterData: true, subtree: true });
+    // Reactive: follow the screen width live (rotation, split screen, resizing
+    // a desktop window). The drawer switches at once; VS Code's phone defaults
+    // need a reload, which a banner offers.
+    PHONE_MQ.addEventListener('change', () => {
+      document.documentElement.classList.toggle('pk-phone', wantPhone());
+      layoutPhone();
+      if (wantPhone() !== PHONE_AT_LOAD) {
+        reloadBanner(wantPhone() ? 'Narrow screen: reload for the phone layout' : 'Wide screen: reload for the desktop layout');
+      } else document.getElementById('pk-banner')?.remove();
+    });
+  }
+
+  /* localhost links → the port proxy. Your browser isn't on the server, so
+   * http://localhost:3000 (the Ports view's "Open in Browser", a URL printed in
+   * the terminal, an extension opening its dev server) would go nowhere. Like
+   * code-server, VS Code Mobile sends those through its port proxy instead: the port
+   * subdomain (VSCODE_MOBILE_PROXY_DOMAIN) or /proxy/<port>/. */
+  const PROXY_TPL = (SCRIPT && SCRIPT.dataset.proxyTemplate) || '/proxy/{{port}}/';
+  function viaProxy(u) {
+    try {
+      const x = new URL(u, location.href);
+      if (!/^https?:$/.test(x.protocol) || !x.port || x.hostname === location.hostname) return u;
+      if (!/^(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])$/.test(x.hostname)) return u;
+      const base = new URL(PROXY_TPL.replace('{{port}}', x.port), location.href).href.replace(/\/$/, '');
+      return base + x.pathname + x.search + x.hash;
+    } catch { return u; }
+  }
+  // Ctrl+Shift+V in a Markdown file: preview in the same tab. The built-in
+  // markdown extension binds the same keys ("Open Preview") and wins the tie,
+  // so take the key first whenever VS Code Mobile's "Preview in This Tab" (or, in
+  // the preview, "Show Source in This Tab") button is showing for the active
+  // editor. Keys pressed inside the preview arrive here re-sent by VS Code.
+  function setupMarkdownKey() {
+    window.addEventListener('keydown', (e) => {
+      if (!(e.ctrlKey || e.metaKey) || !e.shiftKey || e.altKey || e.code !== 'KeyV') return;
+      const btn = document.querySelector('.editor-group-container.active .editor-actions .action-label[aria-label^="Preview in This Tab"], ' +
+        '.editor-group-container.active .editor-actions .action-label[aria-label^="Show Source in This Tab"]');
+      if (!btn || !btn.offsetParent) return;
+      e.preventDefault(); e.stopImmediatePropagation();
+      btn.click();
+    }, true);
+  }
+
+  function setupLocalhostLinks() {
+    const open = window.open;
+    window.open = function (u, ...rest) {
+      const s = u instanceof URL ? u.href : u;
+      return open.call(this, typeof s === 'string' ? viaProxy(s) : u, ...rest);
+    };
+    // On window, capture phase: runs before anything else sees the click.
+    const fix = (e) => {
+      const a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+      if (a) { const n = viaProxy(a.href); if (n !== a.href) a.href = n; }
+    };
+    for (const t of ['pointerdown', 'click', 'auxclick']) window.addEventListener(t, fix, true);
+  }
+
+  /* ✕ for popups. Phones have no Esc key, and extensions' pop-ups (pickers,
+   * input boxes, menus, hovers…) aren't made for touch. Whenever one is open,
+   * a ✕ sits on its top-right corner; tapping it sends Esc, which is how VS Code
+   * closes all of them. (Dialogs, notifications, find and peek already have one.) */
+  const POPUPS = [
+    '.quick-input-widget',                       // command palette, extension pickers & input boxes
+    '.context-view.monaco-menu-container',       // context menus
+    '.monaco-editor .suggest-widget.visible',    // suggestions
+    '.monaco-editor .parameter-hints-widget.visible',
+    '.monaco-editor .monaco-resizable-hover',    // editor hovers
+    '.workbench-hover-container .workbench-hover',
+  ].join(', ');
+  function setupPopupClose() {
+    if (!IS_TOUCH) return;
+    const x = keepFocus(h('div', { id: 'pk-popclose', class: 'vscm-ui hidden', role: 'button', title: 'Close (Esc)' }, '✕'));
+    document.body.append(x);
+    let target = null;
+    const visible = (el) => {
+      if (!el.isConnected || el.closest('.vscm-ui')) return false;
+      const r = el.getBoundingClientRect();
+      if (r.width < 20 || r.height < 16) return false;
+      const cs = getComputedStyle(el);
+      return cs.display !== 'none' && cs.visibility !== 'hidden' && cs.opacity !== '0';
+    };
+    const place = () => {
+      const all = [...document.querySelectorAll(POPUPS)].filter(visible);
+      target = all[all.length - 1] || null; // the newest one is on top
+      x.classList.toggle('hidden', !target);
+      if (!target) return;
+      const r = target.getBoundingClientRect();
+      const size = 32;
+      const w = document.documentElement.clientWidth;
+      // just outside the top-right corner, so it covers nothing in the popup
+      let top = r.top - size - 4;
+      if (top < 2) top = Math.min(r.bottom + 4, window.innerHeight - size - 4); // no room above: below it
+      x.style.top = Math.max(2, top) + 'px';
+      x.style.left = Math.max(4, Math.min(r.right - size, w - size - 4)) + 'px';
+    };
+    let queued = false;
+    const later = () => { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; place(); }); } };
+    new MutationObserver(later).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style', 'aria-hidden'] });
+    window.addEventListener('resize', later);
+    x.addEventListener('click', () => {
+      if (!target) return;
+      buzz();
+      const t = target;
+      // Esc goes to what has focus inside the popup (the picker's input, the menu…)
+      const el = t.contains(document.activeElement) ? document.activeElement : (t.querySelector('input, textarea, [tabindex]') || document.activeElement);
+      sendKey({ key: 'Escape' }, el);
+      setTimeout(() => {
+        if (!visible(t)) return later();
+        // still open (e.g. a mouse hover): tell VS Code the pointer left it
+        t.dispatchEvent(new MouseEvent('mouseleave', { bubbles: false }));
+        document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, bubbles: true }));
+        later();
+      }, 120);
+    });
+  }
+
+  /* Webviews behind a login (Tinyauth, Authelia, …).
+   * Each webview frame registers a service worker. Some browser + login-proxy
+   * combinations send that one request without the login cookie (browsers omit
+   * cookies for module workers; scripts/patch-webview.js makes it classic), so the proxy
+   * answers with a redirect to its sign-in page, which browsers refuse for
+   * service workers ("The script resource is behind a redirect"). Registering
+   * the same worker from this page first means the frames find it already
+   * registered and make no request at all. */
+  const swRegistered = new Set();
+  function registerWebviewWorker(version, resourceAuthority, remoteAuthority) {
+    if (!WEBVIEW_PRE || !version || !('serviceWorker' in navigator) || !window.isSecureContext) return;
+    const url = new URL(encodeURI(`service-worker.js?v=${version}&vscode-resource-base-authority=${resourceAuthority}&remoteAuthority=${remoteAuthority}`), WEBVIEW_PRE).href;
+    if (swRegistered.has(url)) return;
+    swRegistered.add(url);
+    navigator.serviceWorker.register(url, { scope: WEBVIEW_PRE }) // classic: module workers are fetched without cookies
+      .catch((e) => { console.warn('[vscode-mobile] webview service worker:', e.message); checkLogin(); });
+  }
+  function setupWebviewWorker() {
+    registerWebviewWorker(SCRIPT && SCRIPT.dataset.swVersion, 'vscode-resource.vscode-cdn.net', location.host);
+    // Learn the exact parameters from real webview frames (future VS Code versions).
+    new MutationObserver((muts) => {
+      for (const m of muts) for (const n of m.addedNodes) {
+        const frames = n.tagName === 'IFRAME' ? [n] : (n.querySelectorAll ? n.querySelectorAll('iframe.webview') : []);
+        for (const f of frames) {
+          if (!f.classList.contains('webview') || !f.src) continue;
+          try {
+            const q = new URL(f.src).searchParams;
+            registerWebviewWorker(q.get('swVersion'), q.get('vscode-resource-base-authority'), q.get('remoteAuthority') || '');
+          } catch { /* ignore */ }
+        }
+      }
+    }).observe(document.body, { childList: true, subtree: true });
+  }
+
+  /* Login in front of VS Code Mobile (Tinyauth, code-server, Authelia, …) expired?
+   * The editor keeps working over its open connection, but every new download
+   * (webviews, extensions, icons) gets redirected to the login page, which
+   * shows up as errors like "Could not register service worker … behind a
+   * redirect". Check now and then and offer a one-tap sign-in. */
+  let loginBanner = false;
+  async function checkLogin() {
+    if (loginBanner || document.visibilityState !== 'visible') return;
+    try {
+      const r = await fetch(BASE + 'health', { credentials: 'same-origin', redirect: 'manual', cache: 'no-store' });
+      if (r.type === 'opaqueredirect' || r.status === 401 || r.status === 407) {
+        loginBanner = true;
+        reloadBanner('Your login has expired, so webviews and downloads fail.', 'Sign in again');
+      }
+    } catch { /* offline: VS Code shows its own reconnect UI */ }
+  }
+
+  function reloadBanner(text, action = 'Reload') {
+    document.getElementById('pk-banner')?.remove();
+    const b = h('div', { id: 'pk-banner', class: 'vscm-ui' },
+      h('span', {}, text),
+      h('button', { class: 'pk-btn', onclick: () => location.reload() }, action),
+      h('button', { class: 'pk-btn pk-ghost', onclick: () => b.remove() }, '✕'));
+    document.body.append(keepFocus(b));
+  }
+
+  /* ================================================================ */
+  /* Boot                                                              */
+  /* ================================================================ */
+
+  function boot() {
+    document.documentElement.classList.add('vscm', IS_TOUCH ? 'vscm-touch' : 'vscm-fine');
+    buildFab();
+    buildBar();
+    setupPhone();
+    setInterval(checkLogin, 120000);
+    document.addEventListener('visibilitychange', () => setTimeout(checkLogin, 500));
+    // VS Code reports a failed webview load in a notification: check right away.
+    waitFor(() => document.querySelector('.monaco-workbench .notifications-toasts'), 30000).then((n) => {
+      if (n) new MutationObserver(() => { if (/Error loading webview|service worker/i.test(n.textContent)) checkLogin(); })
+        .observe(n, { childList: true, subtree: true });
+    });
+    setupGestures();
+    setupNotificationSwipe();
+    setupKbLock();
+    setupEditorZoom();
+    setupWebviewWorker();
+    setupPopupClose();
+    setupLocalhostLinks();
+    setupMarkdownKey();
+    offerImport();
+    watchUpdates();
+    syncTheme();
+    let themeTimer;
+    new MutationObserver(() => { clearTimeout(themeTimer); themeTimer = setTimeout(syncTheme, 150); })
+      .observe(document.head, { childList: true, subtree: true, characterData: true });
+    // The workbench element appears after boot; sync theme once it exists.
+    waitFor(() => document.querySelector('.monaco-workbench'), 30000).then(() => { syncTheme(); setTimeout(syncTheme, 1500); });
+
+    const onViewport = () => update();
+    if (vv) { vv.addEventListener('resize', onViewport); vv.addEventListener('scroll', onViewport); }
+    window.addEventListener('resize', () => { if (!ownResize) update(); });
+    window.addEventListener('orientationchange', () => setTimeout(update, 300));
+    document.addEventListener('focusin', () => setTimeout(update, 350));
+    document.addEventListener('focusout', () => setTimeout(update, 350));
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && document.getElementById('vscm-sheet-wrap')) { closeSheet(); }
+    });
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+  else boot();
+
+  window.__vscodeMobile = {
+    sendKey, insertText, runPalette, combo, openMenu, openSettings, openAppMenu, openImport, toggleDrawer, toggleKeyboard, checkLogin,
+    get phone() { return isPhone(); },
+    get config() { return cfg; }, get reserved() { return reserved; }, get keyboardOpen() { return kbOpen; },
+  };
+})();

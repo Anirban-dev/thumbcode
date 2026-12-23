@@ -1,0 +1,919 @@
+#!/usr/bin/env node
+/*
+ * VS Code Mobile — a standalone, mobile-first VS Code in the browser.
+ *
+ * One process, one port (41739 for `npm start`, 3000 for `npm run dev`):
+ *   - starts and supervises its own VS Code server (openvscode-server, the
+ *     open-source VS Code build by Gitpod; downloaded by scripts/fetch-vscode.sh)
+ *   - injects the mobile toolkit (extra-keys bar, sticky modifiers, trackpad,
+ *     gestures, quick actions) into the VS Code page
+ *   - proxies dev servers: /proxy/<port>/ and /absproxy/<port>/
+ *
+ * VS Code Mobile has no login of its own. It listens on 127.0.0.1 by default, so
+ * it is only reachable through something that does the login for it: the
+ * code-server port proxy (https://41739-code.<domain>), or a reverse proxy
+ * such as Traefik with an auth middleware. See docs/.
+ *
+ * Zero npm dependencies. Runs on the Node bundled in openvscode-server.
+ */
+'use strict';
+
+const http = require('http');
+const net = require('net');
+const fs = require('fs');
+const path = require('path');
+const os = require('os');
+const crypto = require('crypto');
+const { spawn } = require('child_process');
+const { patchWebview } = require('./scripts/patch-webview');
+const importer = require('./scripts/import-data');
+
+/* ------------------------------------------------------------------ */
+/* Configuration                                                        */
+/* ------------------------------------------------------------------ */
+
+// `npm start` -> 41739 (a port nothing else uses), `npm run dev` -> 3000.
+// Dev mode has its own data folder so both can run side by side.
+const DEV = process.argv.includes('--dev') || process.env.VSCODE_MOBILE_DEV === '1';
+const START_PORT = 41739;
+const DEV_PORT = 3000;
+const PORT = Number(process.env.VSCODE_MOBILE_PORT) || (DEV ? DEV_PORT : START_PORT);
+const HOST = process.env.VSCODE_MOBILE_HOST || '127.0.0.1';
+// XDG data dir (~/.local/share/...), the same place opencode & co. keep state;
+// in fat dev containers ~/.local is usually a persistent mount.
+const DATA_DIR = process.env.VSCODE_MOBILE_DATA_DIR ||
+  path.join(process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share'), DEV ? 'vscode-mobile-dev' : 'vscode-mobile');
+const DEFAULT_FOLDER = process.env.VSCODE_MOBILE_FOLDER || os.homedir();
+const PUBLIC_URL = (process.env.VSCODE_MOBILE_PUBLIC_URL || '').replace(/\/+$/, '');
+// Port subdomains, like code-server's --proxy-domain: with
+// VSCODE_MOBILE_PROXY_DOMAIN="{{port}}-mobile.example.com", https://3000-mobile.example.com
+// shows the app on port 3000. A plain domain ("example.com") means
+// {{port}}.example.com. Several, comma-separated. {{host}} matches any host.
+const PROXY_DOMAINS = (process.env.VSCODE_MOBILE_PROXY_DOMAIN || '').split(',').map((d) => d.trim()).filter(Boolean)
+  .map((d) => (d.includes('{{port}}') ? d : `{{port}}.${d}`));
+const PROXY_DOMAIN_RES = PROXY_DOMAINS.map((d) => new RegExp('^' + d.split('{{port}}').map((part) => part
+  .split('{{host}}').map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.+')).join('(\\d{1,5})') + '$', 'i'));
+
+const VSCODE_DIR = path.join(__dirname, 'vendor', 'openvscode-server');
+const VSCODE_BIN = path.join(VSCODE_DIR, 'bin', 'openvscode-server');
+const SERVER_DATA_DIR = path.join(DATA_DIR, 'vscode');
+const EXTENSIONS_DIR = path.join(DATA_DIR, 'extensions');
+const STATE_FILE = path.join(DATA_DIR, 'state.json');
+const TOKEN_FILE = path.join(DATA_DIR, 'connection-token');
+
+const PUBLIC_DIR = path.join(__dirname, 'public');
+// VS Code defaults used only on phones (narrow screens); see public/mobile.js.
+const PHONE_DEFAULTS_FILE = path.join(__dirname, 'settings', 'phone-defaults.json');
+const MARKER = '/__vscode-mobile/';
+
+const MIME = {
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.webmanifest': 'application/manifest+json',
+};
+
+const log = (...a) => console.log(new Date().toISOString(), ...a);
+
+fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
+
+let state = (() => { try { return JSON.parse(fs.readFileSync(STATE_FILE, 'utf8')); } catch { return {}; } })();
+const saveState = () => {
+  try { fs.writeFileSync(STATE_FILE, JSON.stringify(state, null, 2) + '\n', { mode: 0o600 }); } catch (e) { log('could not save state:', e.message); }
+};
+
+/* ------------------------------------------------------------------ */
+/* The VS Code server child process                                     */
+/* ------------------------------------------------------------------ */
+
+// Secret shared only between VS Code Mobile and its VS Code server; the browser
+// never sees it. It stops other local processes from using the internal port.
+const token = (() => {
+  try { const t = fs.readFileSync(TOKEN_FILE, 'utf8').trim(); if (t) return t; } catch { /* new */ }
+  const t = crypto.randomBytes(24).toString('hex');
+  fs.writeFileSync(TOKEN_FILE, t, { mode: 0o600 });
+  return t;
+})();
+
+let vscodePort = 0;
+let vscodeReady = false;
+let child = null;
+let stopping = false;
+let restarts = 0;
+let bannerShown = false;
+
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const s = net.createServer();
+    s.unref();
+    s.on('error', reject);
+    s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => resolve(p)); });
+  });
+}
+
+function waitReady(port, timeoutMs = 60_000) {
+  const t0 = Date.now();
+  return new Promise((resolve) => {
+    const tryOnce = () => {
+      const r = http.get({ host: '127.0.0.1', port, path: '/version' }, (res) => { res.resume(); resolve(true); });
+      r.on('error', () => {
+        if (Date.now() - t0 > timeoutMs || !child) resolve(false);
+        else setTimeout(tryOnce, 300);
+      });
+    };
+    tryOnce();
+  });
+}
+
+// VS Code Mobile's own commands (Command Palette → "VS Code Mobile: Import…") come
+// from a tiny extension. It goes into the bundled VS Code's built-in
+// extensions, refreshed on every start: it can't be uninstalled by accident,
+// isn't in the user's extension list, and survives `npm run update-vscode`.
+function installBuiltinExtension() {
+  const src = path.join(__dirname, 'vscode-extension');
+  const dst = path.join(VSCODE_DIR, 'extensions', 'vscode-mobile');
+  try {
+    if (!fs.existsSync(src) || !fs.existsSync(path.dirname(dst))) return;
+    const same = (f) => { try { return fs.readFileSync(path.join(src, f)).equals(fs.readFileSync(path.join(dst, f))); } catch { return false; } };
+    if (fs.readdirSync(src).every(same)) return;
+    fs.rmSync(dst, { recursive: true, force: true });
+    fs.cpSync(src, dst, { recursive: true });
+  } catch (e) { log('could not install the VS Code Mobile extension:', e.message); }
+}
+
+async function startVSCode() {
+  if (!fs.existsSync(VSCODE_BIN)) {
+    console.error('\nVS Code server not installed. Run:  ./install.sh  (or: npm run setup)\n');
+    process.exit(1);
+  }
+  installBuiltinExtension();
+  runningVersion = vscodeVersionOnDisk();
+  swVersionCache = null; // re-read from this VS Code
+  const patched = patchWebview(VSCODE_DIR);
+  if (!patched.ok) log('webview patch incomplete:', patched.reason);
+  vscodePort = await freePort();
+  vscodeReady = false;
+  // Started from a VS Code/code-server terminal? Don't let its IPC env leak in.
+  const env = {};
+  for (const [k, v] of Object.entries(process.env)) {
+    if (!/^(VSCODE_|CODE_SERVER_|ELECTRON_)/.test(k)) env[k] = v;
+  }
+  // Tools in the terminal (Jupyter, some extensions) use this to build URLs
+  // for dev servers, the same convention code-server uses.
+  env.VSCODE_PROXY_URI = PROXY_DOMAINS[0] && !PROXY_DOMAINS[0].includes('{{host}}')
+    ? `${PUBLIC_URL.startsWith('http://') ? 'http' : 'https'}://${PROXY_DOMAINS[0]}/`
+    : PUBLIC_URL ? `${PUBLIC_URL}/proxy/{{port}}/` : './proxy/{{port}}/';
+  // For the built-in extension (vscode-extension/), which calls our API.
+  env.VSCODE_MOBILE_INTERNAL_URL = `http://${/^(0\.0\.0\.0|::|)$/.test(HOST) ? '127.0.0.1' : HOST.includes(':') ? `[${HOST}]` : HOST}:${PORT}`;
+  fs.mkdirSync(SERVER_DATA_DIR, { recursive: true });
+  fs.mkdirSync(EXTENSIONS_DIR, { recursive: true });
+  child = spawn(VSCODE_BIN, [
+    '--host', '127.0.0.1',
+    '--port', String(vscodePort),
+    '--connection-token-file', TOKEN_FILE,
+    '--server-data-dir', SERVER_DATA_DIR,
+    '--extensions-dir', EXTENSIONS_DIR,
+    '--telemetry-level', 'off',
+  ], { env, stdio: ['ignore', 'pipe', 'pipe'], detached: true }); // own process group
+
+  const out = (buf) => buf.toString().split('\n').filter(Boolean).forEach((l) => {
+    if (process.env.VSCODE_MOBILE_DEBUG || /error|fail/i.test(l)) log('[vscode]', l);
+  });
+  child.stdout.on('data', out);
+  child.stderr.on('data', out);
+  child.on('exit', (code, sig) => {
+    child = null;
+    vscodeReady = false;
+    if (stopping) return;
+    const delay = Math.min(30_000, 1000 * 2 ** Math.min(restarts++, 5));
+    log(`VS Code server exited (${sig || code}); restarting in ${delay / 1000}s`);
+    setTimeout(startVSCode, delay);
+  });
+
+  const me = child;
+  if (await waitReady(vscodePort)) {
+    if (child !== me) return; // it already exited and was restarted
+    vscodeReady = true;
+    restarts = 0;
+    log(`VS Code server ready (internal 127.0.0.1:${vscodePort})`);
+    if (!bannerShown) { bannerShown = true; printBanner(); }
+  } else if (child === me && !stopping) {
+    // Didn't come up within a minute: kill it, the exit handler starts a new one.
+    log('VS Code server did not start in time; restarting it');
+    killVSCode('SIGKILL');
+  }
+}
+
+// The VS Code folder was updated (Update button, `vscode-mobile update-vscode`,
+// or the other VS Code Mobile sharing this checkout): the running server's files
+// are gone, so restart it on the new version. Open tabs then offer a reload.
+let runningVersion = '';
+function vscodeVersionOnDisk() {
+  try { return fs.readFileSync(path.join(VSCODE_DIR, '.vscode-mobile-version'), 'utf8').trim(); } catch { return ''; }
+}
+setInterval(() => {
+  if (!child || stopping || (updateJob && updateJob.running)) return;
+  const now = vscodeVersionOnDisk();
+  if (runningVersion && now && now !== runningVersion) {
+    log(`VS Code was updated (${runningVersion} → ${now}); restarting it`);
+    runningVersion = now;
+    restarts = 0;
+    killVSCode('SIGTERM');
+  }
+}, 10_000).unref();
+
+// Watchdog: a VS Code server that is still running but no longer answers
+// (deadlock, out of memory, a stuck disk) is restarted, instead of leaving the
+// editor hanging. Only after 3 failed checks in a row (about 1.5 minutes), so a
+// busy moment never costs you your terminals.
+let watchdogFails = 0;
+setInterval(() => {
+  if (!child || !vscodeReady || stopping) { watchdogFails = 0; return; }
+  const me = child;
+  const r = http.get({ host: '127.0.0.1', port: vscodePort, path: '/version', timeout: 10_000 }, (res) => { res.resume(); watchdogFails = 0; });
+  const fail = () => {
+    if (child !== me) return;
+    if (++watchdogFails >= 3) { log('VS Code server stopped answering; restarting it'); watchdogFails = 0; killVSCode('SIGKILL'); }
+  };
+  r.on('timeout', () => r.destroy(new Error('timeout')));
+  r.on('error', fail);
+}, 30_000).unref();
+
+// The launcher is a shell script; signal the whole process group so the VS Code
+// server, extension hosts and terminals all stop with us.
+function killVSCode(sig = 'SIGTERM') {
+  if (!child || !child.pid) return;
+  try { process.kill(-child.pid, sig); } catch { try { child.kill(sig); } catch { /* gone */ } }
+}
+process.on('exit', () => killVSCode('SIGKILL'));
+// A bug in one request must not end everyone's session (VS Code, terminals,
+// unsaved work): log it and keep serving, as code-server does.
+process.on('uncaughtException', (e) => { log('uncaught error (VS Code Mobile keeps running):', e && e.stack || e); });
+process.on('unhandledRejection', (e) => { log('unhandled rejection (VS Code Mobile keeps running):', e && e.stack || e); });
+
+// Where to open it. Started from a code-server terminal, VSCODE_PROXY_URI holds
+// the port-proxy template (https://{{port}}-code.example.com/).
+function printBanner() {
+  const bold = (t) => `\x1b[1m${t}\x1b[0m`;
+  const green = (t) => `\x1b[32m${t}\x1b[0m`;
+  const lines = [`  ${green('➜')}  Local:  http://${HOST === '0.0.0.0' ? '127.0.0.1' : HOST}:${PORT}/`];
+  const tpl = process.env.VSCODE_PROXY_URI;
+  if (PUBLIC_URL) lines.push(`  ${green('➜')}  Public: ${PUBLIC_URL}/`);
+  else if (tpl && /^https?:\/\//.test(tpl) && tpl.includes('{{port}}')) {
+    lines.push(`  ${green('➜')}  Phone:  ${bold(tpl.replace('{{port}}', PORT))}`);
+  }
+  console.log(`\n  ${bold('VS Code Mobile' + (DEV ? ' (dev)' : ''))} ready\n\n${lines.join('\n')}\n\n  Press Ctrl+C to stop\n`);
+}
+
+function shutdown() {
+  if (stopping) return;
+  stopping = true;
+  log('stopping…');
+  killVSCode('SIGTERM');
+  setTimeout(() => process.exit(0), 1500).unref();
+  server.close(() => setTimeout(() => process.exit(0), 300));
+}
+process.on('SIGINT', shutdown);
+process.on('SIGTERM', shutdown);
+process.on('SIGHUP', shutdown); // terminal closed
+
+/* ------------------------------------------------------------------ */
+/* HTML                                                                 */
+/* ------------------------------------------------------------------ */
+
+function injectWorkbench(html) {
+  if (!html.includes('vscode-workbench-web-configuration') || html.includes('__vscode-mobile/mobile.js')) return html;
+  html = html.replace(/<meta name="viewport" content="([^"]*)"/, (m, c) => {
+    let content = c;
+    if (!/interactive-widget/.test(content)) content += ', interactive-widget=resizes-content';
+    if (!/viewport-fit/.test(content)) content += ', viewport-fit=cover';
+    return `<meta name="viewport" content="${content}"`;
+  });
+  // Installable app (PWA): VS Code Mobile's own manifest and icons. The browser only
+  // uses the first manifest link, so VS Code's is removed. (Ours is fetched with
+  // cookies, so it also works behind a login proxy.)
+  html = html.replace(/<link rel="manifest"[^>]*>\s*/g, '').replace(/<link rel="apple-touch-icon"[^>]*>\s*/g, '');
+  // Serve webviews from VS Code Mobile itself instead of Microsoft's CDN.
+  const base = /href="([^"]*)\/out\/vs\/code\/browser\/workbench\/workbench\.css"/.exec(html);
+  if (base) {
+    html = html.replace(/(<meta id="vscode-workbench-web-configuration" data-settings=")([^"]*)(")/, (m, a, data, z) => {
+      try {
+        const decode = (t) => t.replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+        const encode = (t) => t.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        const cfg = JSON.parse(decode(data));
+        if (!cfg.webviewEndpoint) cfg.webviewEndpoint = `${base[1]}/out/vs/workbench/contrib/webview/browser/pre`;
+        return a + encode(JSON.stringify(cfg)) + z;
+      } catch { return m; }
+    });
+  }
+  // Synchronous and in <head> on purpose: it patches the viewport size getters
+  // before the workbench measures the window.
+  const tags =
+    '<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">' +
+    '<meta name="apple-mobile-web-app-title" content="VS Code Mobile">' +
+    '<link rel="manifest" href="/__vscode-mobile/manifest.webmanifest" crossorigin="use-credentials">' +
+    '<link rel="apple-touch-icon" href="/__vscode-mobile/icon-192.png">' +
+    '<link rel="stylesheet" href="/__vscode-mobile/mobile.css">' +
+    // Phone defaults ride along as a data attribute (no inline script needed).
+    `<script src="/__vscode-mobile/mobile.js" data-sw-version="${webviewWorkerVersion()}" data-proxy-template="${proxyTemplate()}" data-phone-defaults="${JSON.stringify(readPhoneDefaults()).replace(/&/g, '&amp;').replace(/"/g, '&quot;')}"></script>`;
+  return html.replace('</head>', tags + '</head>');
+}
+
+// Where localhost:<port> links should go: the port subdomain if set, else /proxy/<port>/.
+const proxyTemplate = () => (PROXY_DOMAINS[0] && !PROXY_DOMAINS[0].includes('{{host}}') ? `//${PROXY_DOMAINS[0]}/` : '/proxy/{{port}}/');
+
+function startingPage() {
+  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="refresh" content="2">
+<title>VS Code Mobile — starting</title>
+<style>html,body{height:100%;margin:0}body{display:flex;align-items:center;justify-content:center;
+background:#1e1e1e;color:#ddd;font:16px system-ui,-apple-system,Roboto,sans-serif;text-align:center}
+b{font-size:22px}p{opacity:.7}</style></head>
+<body><div><b>Starting VS Code…</b><p>This page reloads by itself.</p></div></body></html>`;
+}
+
+/* ------------------------------------------------------------------ */
+/* Phone defaults                                                      */
+/* ------------------------------------------------------------------ */
+
+// The webview service-worker version VS Code expects (the `v=` in
+// service-worker.js?v=N). mobile.js registers that worker from the main page;
+// see "Webviews behind a login" in docs/architecture.md.
+let swVersionCache = null;
+function webviewWorkerVersion() {
+  if (swVersionCache !== null) return swVersionCache;
+  swVersionCache = '';
+  try {
+    const js = fs.readFileSync(path.join(VSCODE_DIR, 'out', 'vs', 'code', 'browser', 'workbench', 'workbench.js'), 'utf8');
+    const i = js.indexOf('swVersion:String(this.');
+    if (i > 0) {
+      const field = /swVersion:String\(this\.(\w+)\)/.exec(js.slice(i, i + 40))[1];
+      const m = new RegExp(`this\\.${field}=(\\d+)`).exec(js.slice(Math.max(0, i - 20000), i));
+      if (m) swVersionCache = m[1];
+    }
+  } catch { /* not critical: mobile.js also learns it from the first webview */ }
+  return swVersionCache;
+}
+
+const readPhoneDefaults = () => { try { return JSON.parse(fs.readFileSync(PHONE_DEFAULTS_FILE, 'utf8')); } catch { return {}; } };
+
+/* ------------------------------------------------------------------ */
+/* VS Code Mobile endpoints                                                 */
+/* ------------------------------------------------------------------ */
+
+function send(res, status, body, type = 'application/json; charset=utf-8', extra = {}) {
+  const buf = Buffer.isBuffer(body) ? body : Buffer.from(typeof body === 'string' ? body : JSON.stringify(body));
+  res.writeHead(status, { 'content-type': type, 'content-length': buf.length, 'cache-control': 'no-store', ...extra });
+  res.end(buf);
+}
+const redirect = (res, to) => { res.writeHead(302, { location: to, 'cache-control': 'no-store' }); res.end(); };
+
+function readBody(req, limit = 64 * 1024) {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    const chunks = [];
+    req.on('data', (c) => {
+      size += c.length;
+      if (size > limit) { reject(new Error('body too large')); req.destroy(); return; }
+      chunks.push(c);
+    });
+    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+    req.on('error', reject);
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/* Install info + uninstall (Settings → Uninstall in the UI)           */
+/* ------------------------------------------------------------------ */
+
+// install.sh puts the app in <prefix>/lib/vscode-mobile and the command in
+// <prefix>/bin/vscode-mobile. A plain checkout (npm start) is not "installed".
+function installInfo() {
+  const app = fs.realpathSync(__dirname);
+  const lib = path.dirname(app);
+  const installed = path.basename(app) === 'vscode-mobile' && path.basename(lib) === 'lib' &&
+    fs.existsSync(path.join(app, '.vscode-mobile-source'));
+  let version = '', vscode = '';
+  try { version = JSON.parse(fs.readFileSync(path.join(app, 'package.json'), 'utf8')).version; } catch {}
+  try { vscode = fs.readFileSync(path.join(VSCODE_DIR, '.vscode-mobile-version'), 'utf8').trim(); } catch {}
+  return { installed, app, prefix: path.dirname(lib), data: DATA_DIR, version, vscode };
+}
+
+// Removes exactly what install.sh created. purge also removes settings,
+// extensions and logs. (Node is bundled inside the app, so it goes with it.)
+function uninstallFiles(purge) {
+  const info = installInfo();
+  if (!info.installed) throw new Error(`not an installed copy (${info.app}); running from source, just delete the folder`);
+  const real = (p) => { try { return fs.realpathSync(p); } catch { return null; } };
+  const inside = (p, dir) => { const r = real(p); return !!r && !!dir && r.startsWith(dir + path.sep); };
+  const rm = (p) => { fs.rmSync(p, { recursive: true, force: true }); removed.push(p); };
+  const removed = [];
+  const binDir = path.join(info.prefix, 'bin');
+
+  const cmd = path.join(binDir, 'vscode-mobile');
+  if (inside(cmd, info.app)) rm(cmd);
+
+  for (const d of [info.app + '.new', info.app + '.old', info.app]) if (fs.existsSync(d)) rm(d);
+  if (purge) { if (fs.existsSync(DATA_DIR)) rm(DATA_DIR); } else fs.rmSync(path.join(DATA_DIR, 'vscode-mobile.pid'), { force: true });
+  return { removed, kept: purge ? null : DATA_DIR };
+}
+
+// Same-origin check for WebSockets and writes, so other websites open in the
+// same browser cannot drive the editor or its terminals.
+function originOk(req) {
+  const origin = req.headers.origin;
+  if (!origin) return true;
+  const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim().toLowerCase();
+  try { return new URL(origin).host.toLowerCase() === host; } catch { return false; }
+}
+
+async function handleApi(req, res, sub) {
+  if (sub === 'health') {
+    return send(res, vscodeReady ? 200 : 503, { ok: vscodeReady, vscode: vscodeReady ? 'ready' : 'starting', version: runningVersion });
+  }
+
+  // Link that opens the import dialog (PCs have no ☰ menu).
+  if (sub === 'import') {
+    return send(res, 200, '<!DOCTYPE html><meta charset="utf-8"><title>VS Code Mobile</title><script>sessionStorage.setItem("vscode-mobile-import","1");location.replace("/")</script>', 'text/html; charset=utf-8');
+  }
+
+  if (!sub.startsWith('api/')) {
+    const file = path.normalize(path.join(PUBLIC_DIR, sub));
+    if (!file.startsWith(PUBLIC_DIR + path.sep)) return send(res, 404, { error: 'not found' });
+    fs.readFile(file, (err, data) => {
+      if (err) return send(res, 404, { error: 'not found' });
+      send(res, 200, data, MIME[path.extname(file)] || 'application/octet-stream', { 'cache-control': 'no-cache' });
+    });
+    return;
+  }
+
+  if (req.method !== 'GET' && (req.headers['x-vscode-mobile'] !== '1' || !originOk(req))) {
+    return send(res, 403, { error: 'forbidden (cross-origin or missing x-vscode-mobile header)' });
+  }
+  try {
+    if (sub === 'api/about') return send(res, 200, Object.assign(installInfo(), { update: updateInfo() }));
+    if (sub === 'api/uninstall' && req.method === 'POST') {
+      const body = JSON.parse((await readBody(req)) || '{}');
+      if (!installInfo().installed) return send(res, 409, { error: 'running from a source folder (npm start); stop it and delete the folder to remove it' });
+      stopping = true;
+      killVSCode('SIGTERM');
+      let out;
+      try { out = uninstallFiles(!!body.purge); } catch (e) { stopping = false; startVSCode(); throw e; }
+      log('uninstalled; exiting');
+      send(res, 200, out);
+      setTimeout(() => process.exit(0), 500);
+      return;
+    }
+    if (sub === 'api/update' && req.method === 'GET') return send(res, 200, updateInfo());
+    if (sub === 'api/update/check' && req.method === 'POST') { await checkUpdate(); return send(res, 200, updateInfo()); }
+    if (sub === 'api/update/auto' && req.method === 'POST') {
+      const body = JSON.parse((await readBody(req)) || '{}');
+      state.autoUpdate = !!body.on; saveState();
+      return send(res, 200, updateInfo());
+    }
+    if (sub === 'api/update' && req.method === 'POST') {
+      if (updateJob && updateJob.running) return send(res, 409, { error: 'an update is already running' });
+      const body = JSON.parse((await readBody(req)) || '{}');
+      if (updateBlocker()) return send(res, 409, { error: 'update with ' + updateBlocker() });
+      if (body.target === 'vscode-mobile') updateApp(); else updateVSCode();
+      return send(res, 202, updateInfo());
+    }
+    if (sub === 'api/import' && req.method === 'GET') {
+      const q = new URL(req.url, 'http://x').searchParams.get('path');
+      if (q) return send(res, 200, { sources: [importer.resolveSource(DATA_DIR, q)] });
+      const sources = importer.findSources(DATA_DIR);
+      return send(res, 200, { offer: !state.importPrompt && sources.length > 0, sources, job: importJob });
+    }
+    if (sub === 'api/import/status') return send(res, 200, importJob || {});
+    if (sub === 'api/import/skip' && req.method === 'POST') {
+      state.importPrompt = 'skipped'; saveState();
+      return send(res, 200, { ok: true });
+    }
+    if (sub === 'api/import' && req.method === 'POST') {
+      if (importJob && importJob.running) return send(res, 409, { error: 'an import is already running' });
+      const body = JSON.parse((await readBody(req)) || '{}');
+      const src = importer.resolveSource(DATA_DIR, String(body.source || ''));
+      startImport(src, body);
+      return send(res, 202, importJob);
+    }
+    return send(res, 404, { error: 'unknown endpoint' });
+  } catch (e) {
+    return send(res, 500, { error: e.message });
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Updates: the bundled VS Code (checked daily) and VS Code Mobile itself  */
+/* ------------------------------------------------------------------ */
+
+// VSCODE_MOBILE_UPDATE_CHECK=0 turns the daily check off. VSCODE_MOBILE_AUTO_UPDATE=1 (or
+// the switch in Mobile Settings) updates VS Code whenever VS Code Mobile starts,
+// before the editor opens, so no session is interrupted.
+const UPDATE_CHECK = process.env.VSCODE_MOBILE_UPDATE_CHECK !== '0';
+const PINNED = process.env.VSCODE_MOBILE_VSCODE_VERSION || '';
+const autoUpdateOn = () => (process.env.VSCODE_MOBILE_AUTO_UPDATE ? process.env.VSCODE_MOBILE_AUTO_UPDATE === '1' : !!state.autoUpdate);
+let updateJob = null;
+const saved = state.update || {};
+let updateCheck = { latest: saved.latest || '', appLatest: saved.appLatest || '', appUrl: saved.appUrl || '', checkedAt: saved.checkedAt || 0, error: '' };
+// Where VS Code Mobile releases are published (owner/repo on GitHub).
+const VSCODE_MOBILE_GITHUB = process.env.VSCODE_MOBILE_GITHUB || 'Anirban-dev/vs-code-mobile';
+
+const plainVersion = (v) => String(v || '').replace(/^openvscode-server-/, '').replace(/^v/, '');
+function newer(a, b) { // is a newer than b?
+  const pa = plainVersion(a).split('.').map(Number), pb = plainVersion(b).split('.').map(Number);
+  for (let i = 0; i < 3; i++) if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) > (pb[i] || 0);
+  return false;
+}
+
+async function latestRelease(repo) {
+  const r = await fetch(`https://api.github.com/repos/${repo}/releases/latest`, {
+    headers: { accept: 'application/vnd.github+json', 'user-agent': 'VS Code Mobile' }, signal: AbortSignal.timeout(15_000),
+  });
+  if (r.status === 404) return null; // no release published yet
+  if (!r.ok) throw new Error(`GitHub answered ${r.status} for ${repo}`);
+  return r.json();
+}
+
+// One check covers both: the newest openvscode-server (VS Code) and the
+// newest VS Code Mobile release (which also brings the VS Code it was tested with).
+async function checkUpdate() {
+  const [vs, pc] = await Promise.allSettled([latestRelease('gitpod-io/openvscode-server'), latestRelease(VSCODE_MOBILE_GITHUB)]);
+  const errors = [];
+  if (vs.status === 'fulfilled' && vs.value) updateCheck.latest = plainVersion(vs.value.tag_name);
+  else if (vs.status === 'rejected') errors.push(vs.reason.message);
+  if (pc.status === 'fulfilled') {
+    updateCheck.appLatest = pc.value ? plainVersion(pc.value.tag_name) : '';
+    updateCheck.appUrl = pc.value ? pc.value.html_url : '';
+  } else errors.push(pc.reason.message);
+  updateCheck.checkedAt = Date.now();
+  updateCheck.error = errors.join('; ');
+  state.update = { latest: updateCheck.latest, appLatest: updateCheck.appLatest, appUrl: updateCheck.appUrl, checkedAt: updateCheck.checkedAt };
+  saveState();
+  return updateCheck;
+}
+
+// Can this process replace the VS Code folder? Not in the Docker image (it
+// runs as an unprivileged user; updates come with a new image) or in a
+// read-only install. Then the UI says how to update instead of offering it.
+function updateBlocker() {
+  if (process.env.VSCODE_MOBILE_UPDATE_VIA) return process.env.VSCODE_MOBILE_UPDATE_VIA;
+  try { fs.accessSync(VSCODE_DIR, fs.constants.W_OK); fs.accessSync(path.dirname(VSCODE_DIR), fs.constants.W_OK); return ''; }
+  catch { return `make ${path.dirname(VSCODE_DIR)} writable for this user, or update as its owner`; }
+}
+
+function updateInfo() {
+  const current = plainVersion(vscodeVersionOnDisk());
+  const info = installInfo();
+  return {
+    current, latest: updateCheck.latest, checkedAt: updateCheck.checkedAt, error: updateCheck.error,
+    available: !PINNED && !!updateCheck.latest && newer(updateCheck.latest, current),
+    pinned: PINNED, autoUpdate: autoUpdateOn(), updateVia: updateBlocker(), autoUpdateFromEnv: !!process.env.VSCODE_MOBILE_AUTO_UPDATE, checks: UPDATE_CHECK,
+    installed: info.installed, appVersion: info.version,
+    appLatest: updateCheck.appLatest, appUrl: updateCheck.appUrl,
+    appAvailable: !!updateCheck.appLatest && newer(updateCheck.appLatest, info.version),
+    job: updateJob && { target: updateJob.target, running: updateJob.running, ok: updateJob.ok, log: updateJob.log.slice(-200) },
+  };
+}
+
+function runJob(target, cmd, args, opts = {}) {
+  const job = updateJob = { target, running: true, ok: false, log: [] };
+  const add = (l) => { job.log.push(l); log(`[update] ${l}`); };
+  return new Promise((resolve) => {
+    let p;
+    try { p = spawn(cmd, args, Object.assign({ stdio: ['ignore', 'pipe', 'pipe'] }, opts)); } catch (e) { add(e.message); job.running = false; return resolve(false); }
+    const take = (b) => b.toString().split('\n').map((l) => l.trim()).filter(Boolean).forEach(add);
+    p.stdout && p.stdout.on('data', take); p.stderr && p.stderr.on('data', take);
+    const timer = setTimeout(() => { add('took too long; stopped'); p.kill('SIGKILL'); }, 15 * 60_000);
+    p.on('error', (e) => add(e.message));
+    p.on('close', (code) => { clearTimeout(timer); job.ok = code === 0; job.running = false; resolve(job.ok); });
+  });
+}
+
+// Downloads into a staging folder, patches it, swaps it in, then restarts
+// VS Code on it. Open tabs reconnect and offer a reload.
+async function updateVSCode() {
+  const before = vscodeVersionOnDisk();
+  const ok = await runJob('vscode', 'bash', [path.join(__dirname, 'scripts', 'fetch-vscode.sh'), VSCODE_DIR]);
+  const now = vscodeVersionOnDisk();
+  if (ok && now !== before) {
+    updateJob.log.push(`Restarting VS Code on ${now}…`);
+    runningVersion = now; restarts = 0;
+    killVSCode('SIGTERM'); // the exit handler starts the new one
+  }
+  await checkUpdate();
+}
+
+// An installed copy re-runs its installer (`vscode-mobile update`), which stops
+// VS Code Mobile, replaces it and starts it again. It runs detached, so it
+// outlives this process; its output goes to <data>/update.log.
+function updateApp() {
+  const info = installInfo();
+  if (!info.installed) {
+    updateJob = { target: 'vscode-mobile', running: false, ok: false, log: ['Running from a source folder: update it with git pull (or copy the new files), then restart.'] };
+    return;
+  }
+  const logFile = path.join(DATA_DIR, 'update.log');
+  const fd = fs.openSync(logFile, 'w');
+  const p = spawn('bash', [path.join(info.app, 'bin', 'vscode-mobile'), 'update'], { detached: true, stdio: ['ignore', fd, fd] });
+  p.unref(); fs.closeSync(fd);
+  updateJob = { target: 'vscode-mobile', running: true, ok: false, log: [`Updating VS Code Mobile (log: ${logFile}). It restarts by itself; this page reconnects.`] };
+}
+
+if (require.main === module && !process.argv.some((a) => a === '--import' || a === '--uninstall') && UPDATE_CHECK) {
+  const due = () => Date.now() - updateCheck.checkedAt > 24 * 3600_000;
+  setTimeout(() => { if (due()) checkUpdate(); }, 60_000).unref();
+  setInterval(() => { if (due()) checkUpdate(); }, 3600_000).unref();
+}
+
+/* ------------------------------------------------------------------ */
+/* Import from code-server / VS Code / Cursor … (scripts/import-data.js) */
+/* ------------------------------------------------------------------ */
+
+let importJob = null;
+function importOptions(what = {}) {
+  let vscodeVersion = '0.0.0';
+  try { vscodeVersion = JSON.parse(fs.readFileSync(path.join(VSCODE_DIR, 'package.json'), 'utf8')).version; } catch {}
+  return {
+    userDir: path.join(SERVER_DATA_DIR, 'data', 'User'),
+    extensionsDir: EXTENSIONS_DIR, serverDataDir: SERVER_DATA_DIR,
+    vscodeBin: VSCODE_BIN, vscodeVersion,
+    settings: what.settings, keybindings: what.keybindings, snippets: what.snippets, extensions: what.extensions,
+  };
+}
+function startImport(src, what) {
+  const job = importJob = { running: true, source: src.name, log: [], error: null };
+  const add = (l) => { job.log.push(l); if (job.log.length > 500) job.log.shift(); log('[import]', l); };
+  importer.runImport(src, importOptions(what), add)
+    .then(() => { state.importPrompt = 'done'; saveState(); })
+    .catch((e) => { job.error = e.message; add('Failed: ' + e.message); })
+    .finally(() => { job.running = false; });
+}
+
+/* ------------------------------------------------------------------ */
+/* Routing: VS Code or a dev server                                     */
+/* ------------------------------------------------------------------ */
+
+// /proxy/<port>/x    -> 127.0.0.1:<port>/x                 (prefix removed)
+// /absproxy/<port>/x -> 127.0.0.1:<port>/absproxy/<port>/x (prefix kept, for
+//                       apps configured with that base path)
+// Anything else      -> the internal VS Code server.
+// Webview frames are served under /__webview-<N>/<original path> (see
+// mobile.js). VS Code sends its static files with a one-year cache, so a
+// browser would keep using an unpatched webview page; the alias gives the
+// patched page a fresh URL and serves it uncached. Bump N when the patch in
+// scripts/patch-webview.js changes.
+const WEBVIEW_ALIAS = /^\/__webview-\d+(\/[^?#]*\/webview\/browser\/pre\/.*)$/;
+
+// The port from a port subdomain (VSCODE_MOBILE_PROXY_DOMAIN), if the request is for one.
+function domainPort(req) {
+  if (!PROXY_DOMAIN_RES.length) return 0;
+  const host = String(req.headers.host || '').toLowerCase().replace(/:\d+$/, '');
+  for (const re of PROXY_DOMAIN_RES) { const m = re.exec(host); if (m) return Number(m[1]); }
+  return 0;
+}
+
+function route(req) {
+  const dp = domainPort(req);
+  if (dp) {
+    if (dp < 1 || dp > 65535 || dp === PORT || dp === vscodePort) return { error: 403 };
+    return { kind: 'dev', port: dp, path: req.url || '/', domain: true };
+  }
+  const w = WEBVIEW_ALIAS.exec(req.url || '');
+  if (w) return { kind: 'vscode', port: vscodePort, path: w[1], noCache: true };
+  const m = /^\/(proxy|absproxy)\/(\d{1,5})(\/.*|\?.*|$)/.exec(req.url || '');
+  if (m) {
+    const port = Number(m[2]);
+    if (port < 1 || port > 65535 || port === PORT || port === vscodePort) return { error: 403 };
+    if (!m[3].startsWith('/') && m[1] === 'proxy') return { redirectTo: `/proxy/${port}/${m[3]}` };
+    return { kind: 'dev', port, path: m[1] === 'proxy' ? m[3] : req.url };
+  }
+  return { kind: 'vscode', port: vscodePort, path: req.url };
+}
+
+function forwardHeaders(req, target) {
+  const headers = { ...req.headers };
+  const remote = req.socket.remoteAddress || '';
+  headers['x-forwarded-for'] = headers['x-forwarded-for'] ? `${headers['x-forwarded-for']}, ${remote}` : remote;
+  if (!headers['x-forwarded-proto']) headers['x-forwarded-proto'] = req.socket.encrypted ? 'https' : 'http';
+  if (!headers['x-forwarded-host'] && headers.host) headers['x-forwarded-host'] = headers.host;
+  if (target.kind === 'vscode') {
+    // The VS Code server only accepts requests carrying the token.
+    const cookies = String(headers.cookie || '').split(';').map((s) => s.trim())
+      .filter((s) => s && !s.startsWith('vscode-tkn='));
+    cookies.push(`vscode-tkn=${token}`);
+    headers.cookie = cookies.join('; ');
+  } else {
+    // Dev servers (Vite, webpack, Next...) only trust localhost hosts/origins.
+    headers.host = `localhost:${target.port}`;
+    if (headers.origin) headers.origin = `http://localhost:${target.port}`;
+  }
+  return headers;
+}
+
+function proxyHttp(req, res, target) {
+  const headers = forwardHeaders(req, target);
+  const maybePage = target.kind === 'vscode' && req.method === 'GET' && /text\/html/.test(req.headers.accept || '');
+  if (maybePage) headers['accept-encoding'] = 'identity'; // we edit the HTML
+
+  const upstream = http.request({
+    host: '127.0.0.1', port: target.port, method: req.method, path: target.path, headers,
+  }, (up) => {
+    // The upstream answer can break off midway (VS Code restarting, a dev
+    // server crashing): drop this response only, never the whole server.
+    up.on('error', () => res.destroy());
+    const type = up.headers['content-type'] || '';
+    const enc = up.headers['content-encoding'];
+    if (maybePage && up.statusCode === 200 && type.includes('text/html') && (!enc || enc === 'identity')) {
+      const chunks = [];
+      up.on('data', (c) => chunks.push(c));
+      up.on('end', () => {
+        let html = Buffer.concat(chunks).toString('utf8');
+        try { html = injectWorkbench(html); } catch (e) { log('could not add the mobile layer:', e.message); }
+        const out = Buffer.from(html);
+        const h = { ...up.headers, 'content-length': out.length };
+        delete h['transfer-encoding'];
+        delete h.etag;
+        res.writeHead(up.statusCode, up.statusMessage, h);
+        res.end(out);
+      });
+      return;
+    }
+    const h = { ...up.headers };
+    if (target.noCache) { h['cache-control'] = 'no-cache'; }
+    // Keep dev-server redirects inside /proxy/<port>/.
+    if (target.kind === 'dev' && h.location && req.url.startsWith('/proxy/') && h.location.startsWith('/') && !h.location.startsWith('//')) {
+      h.location = `/proxy/${target.port}${h.location}`;
+    }
+    try { res.writeHead(up.statusCode, up.statusMessage, h); } catch (e) {
+      // a header Node refuses to forward (some dev servers send invalid ones)
+      up.resume();
+      return send(res, 502, `VS Code Mobile: invalid response from port ${target.port} (${e.message})`, 'text/plain');
+    }
+    up.pipe(res);
+  });
+  // The browser gave up (tab closed, phone asleep): stop the upstream request too.
+  res.on('close', () => { if (!res.writableFinished) upstream.destroy(); });
+  upstream.on('error', (e) => {
+    if (res.headersSent) return res.destroy();
+    if (target.kind === 'dev') {
+      return send(res, 502, `VS Code Mobile: nothing is listening on port ${target.port} (${e.code || e.message}).\n` +
+        `Start your dev server on 127.0.0.1:${target.port} or 0.0.0.0:${target.port}.\n`, 'text/plain; charset=utf-8');
+    }
+    if (maybePage) send(res, 503, startingPage(), 'text/html; charset=utf-8');
+    else send(res, 502, `VS Code Mobile: VS Code server unavailable (${e.message})`, 'text/plain');
+  });
+  req.pipe(upstream);
+}
+
+function proxyUpgrade(req, socket, head) {
+  const reject = (code, msg) => socket.end(`HTTP/1.1 ${code} ${msg}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n`);
+  if (!originOk(req)) return reject(403, 'Forbidden');
+  const target = route(req);
+  if (target.error || target.redirectTo) return reject(403, 'Forbidden');
+  if (target.kind === 'vscode' && !vscodeReady) return reject(503, 'Service Unavailable');
+  const up = net.connect(target.port, '127.0.0.1', () => {
+    let raw = `${req.method} ${target.path} HTTP/1.1\r\n`;
+    for (const [k, v] of Object.entries(forwardHeaders(req, target))) {
+      for (const val of Array.isArray(v) ? v : [v]) raw += `${k}: ${val}\r\n`;
+    }
+    up.write(raw + '\r\n');
+    if (head && head.length) up.write(head);
+    up.pipe(socket);
+    socket.pipe(up);
+  });
+  up.setNoDelay(true);
+  socket.setNoDelay(true);
+  // TCP keepalive: phone networks and NAT boxes drop silent connections; this
+  // keeps editor and terminal sockets alive between bursts of activity.
+  up.setKeepAlive(true, 30_000);
+  socket.setKeepAlive(true, 30_000);
+  const kill = () => { up.destroy(); socket.destroy(); };
+  up.on('error', kill);
+  socket.on('error', kill);
+  up.on('close', () => socket.destroy());
+  socket.on('close', () => up.destroy());
+}
+
+/* ------------------------------------------------------------------ */
+
+const server = http.createServer((req, res) => {
+  let url;
+  try { url = new URL(req.url || '/', 'http://x'); } catch { return send(res, 400, 'Bad request', 'text/plain'); }
+
+  // Port subdomain (3000-mobile.example.com): the whole site is that app.
+  if (domainPort(req)) {
+    const t = route(req);
+    if (t.error) return send(res, t.error, 'Forbidden port', 'text/plain');
+    return proxyHttp(req, res, t);
+  }
+
+  if (url.pathname.startsWith(MARKER)) {
+    let sub;
+    try { sub = decodeURIComponent(url.pathname.slice(MARKER.length)); } catch { return send(res, 400, { error: 'bad path' }); }
+    handleApi(req, res, sub).catch((e) => { if (!res.headersSent) send(res, 500, { error: e.message }); else res.destroy(); });
+    return;
+  }
+  if (!/^(GET|HEAD|OPTIONS)$/.test(req.method) && !originOk(req)) {
+    return send(res, 403, 'VS Code Mobile: cross-origin request refused', 'text/plain');
+  }
+
+  const target = route(req);
+  if (target.error) return send(res, target.error, 'Forbidden port', 'text/plain');
+  if (target.redirectTo) return redirect(res, target.redirectTo);
+  if (target.kind === 'dev') return proxyHttp(req, res, target);
+
+  // Open the last folder (or the default one) instead of an empty window.
+  if (url.pathname === '/' && req.method === 'GET') {
+    const folder = url.searchParams.get('folder');
+    if (!folder && !url.searchParams.has('workspace') && !url.searchParams.has('ew')) {
+      const dest = state.lastFolder && fs.existsSync(state.lastFolder) ? state.lastFolder : DEFAULT_FOLDER;
+      return redirect(res, '/?folder=' + encodeURIComponent(dest));
+    }
+    if (folder && folder !== state.lastFolder) { state.lastFolder = folder; saveState(); }
+  }
+
+  if (!vscodeReady) {
+    if (req.method === 'GET' && /text\/html/.test(req.headers.accept || '')) return send(res, 503, startingPage(), 'text/html; charset=utf-8');
+    return send(res, 503, { error: 'VS Code server is starting' });
+  }
+  proxyHttp(req, res, target);
+});
+server.on('upgrade', (req, socket, head) => {
+  try { proxyUpgrade(req, socket, head); } catch (e) { log('websocket error:', e.message); socket.destroy(); }
+});
+server.keepAliveTimeout = 65_000;
+// Node cuts any request after 5 minutes by default; uploads, downloads and long
+// polling through the editor or the port proxy may take longer.
+server.requestTimeout = 0;
+server.headersTimeout = 60_000;
+// Malformed requests and resets from the network: answer or drop that one connection.
+server.on('clientError', (err, socket) => {
+  if (socket.writable && err.code !== 'ECONNRESET') socket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n');
+  else socket.destroy();
+});
+
+/* ------------------------------------------------------------------ */
+
+async function main() {
+  if (HOST !== '127.0.0.1' && HOST !== 'localhost' && HOST !== '::1') {
+    log(`NOTE: listening on ${HOST}. VS Code Mobile has no login: make sure only an authenticating proxy can reach port ${PORT}.`);
+  }
+  server.on('error', (e) => {
+    if (e.code === 'EADDRINUSE') {
+      console.error(`VS Code Mobile: port ${PORT} is already in use (is ${DEV ? 'the dev instance' : 'VS Code Mobile'} already running?)`);
+      process.exit(1);
+    }
+    console.error('VS Code Mobile: cannot listen:', e.message);
+    process.exit(1);
+  });
+  server.listen(PORT, HOST, () => {
+    log(`VS Code Mobile${DEV ? ' [dev]' : ''} on http://${HOST}:${PORT}`);
+    log(`data: ${DATA_DIR}`);
+    if (PROXY_DOMAINS.length) log(`port subdomains: ${PROXY_DOMAINS.join(', ')}`);
+  });
+  if (autoUpdateOn() && !PINNED && !updateBlocker()) {
+    // Before the editor opens; if GitHub can't be reached, the current version is kept.
+    log('auto-update: checking for a newer VS Code…');
+    await runJob('vscode', 'bash', [path.join(__dirname, 'scripts', 'fetch-vscode.sh'), VSCODE_DIR]);
+    updateJob = null;
+    checkUpdate();
+  }
+  await startVSCode();
+}
+
+if (require.main === module) {
+  if (process.argv.includes('--import')) {
+    // vscode-mobile import [source|folder] [--only settings,keybindings,snippets,extensions]
+    const args = process.argv.slice(process.argv.indexOf('--import') + 1);
+    const only = args.includes('--only') ? String(args[args.indexOf('--only') + 1] || '').split(',') : null;
+    const what = only ? Object.fromEntries(['settings', 'keybindings', 'snippets', 'extensions'].map((k) => [k, only.includes(k)])) : {};
+    const name = args.find((a, i) => !a.startsWith('--') && args[i - 1] !== '--only');
+    if (!name) {
+      const found = importer.findSources(DATA_DIR);
+      if (!found.length) console.log('No other editor data found. Give a folder: vscode-mobile import ~/path/to/data');
+      for (const f of found) {
+        console.log(`  ${f.id.padEnd(18)} ${f.name}: ${f.settings} settings, ${f.keybindings} keybindings, ${f.snippets} snippet files, ${f.extensions.length} extensions`);
+        console.log(`  ${''.padEnd(18)} ${f.user || f.ext}`);
+      }
+      if (found.length) console.log('\nImport with: vscode-mobile import <name>   (then reload the VS Code Mobile tab)');
+    } else {
+      let src;
+      try { src = importer.resolveSource(DATA_DIR, name); } catch (e) { console.error('VS Code Mobile: ' + e.message); process.exit(1); }
+      importer.runImport(src, importOptions(what), (l) => console.log('  ' + l))
+        .then(() => { state.importPrompt = 'done'; saveState(); })
+        .catch((e) => { console.error('VS Code Mobile: ' + e.message); process.exit(1); });
+    }
+  } else if (process.argv.includes('--uninstall')) {
+    // used by `vscode-mobile uninstall` when the UI isn't reachable
+    try {
+      const { removed, kept } = uninstallFiles(process.argv.includes('--purge'));
+      for (const p of removed) console.log('  removed ' + p);
+      if (kept) console.log('  kept your settings & extensions in ' + kept);
+      console.log('VS Code Mobile is uninstalled.');
+    } catch (e) { console.error('VS Code Mobile: ' + e.message); process.exit(1); }
+  } else main();
+}
+
+module.exports = { injectWorkbench };

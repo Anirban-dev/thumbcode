@@ -1,0 +1,13 @@
+{
+  "name": "vscode-mobile",
+  "version": "1.0.0",
+  "description": "VS Code Mobile: a standalone, mobile-first VS Code in the browser (openvscode-server + mobile toolkit)",
+  "main": "server.js",
+  "scripts": {
+    "setup": "bash scripts/fetch-vscode.sh",
+    "start": "node server.js",
+    "dev": "node scripts/dev.js",
+    "update-vscode": "bash scripts/fetch-vscode.sh --force"
+  },
+  "license": "MIT"
+}

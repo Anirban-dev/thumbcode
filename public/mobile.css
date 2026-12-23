@@ -1,0 +1,518 @@
+/* VS Code Mobile mobile layer */
+
+:root {
+  --pk-bg: #1e1e1e;
+  --pk-fg: #ccc;
+  --pk-key: #2d2d2d;
+  --pk-key-fg: #ddd;
+  --pk-accent: #0e639c;
+  --pk-accent-fg: #fff;
+  --pk-border: rgba(128, 128, 128, .35);
+  --pk-sheet: #252526;
+}
+
+html.vscm-touch, html.vscm-touch body {
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior: none;
+}
+
+.vscm-ui, .vscm-ui * {
+  box-sizing: border-box;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+/* ---------------- key bar ---------------- */
+
+#vscm-bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 2147483000;
+  display: flex;
+  gap: 4px;
+  padding: 4px 4px calc(4px + env(safe-area-inset-bottom)) 4px;
+  padding-left: calc(4px + env(safe-area-inset-left));
+  padding-right: calc(4px + env(safe-area-inset-right));
+  background: var(--pk-bg);
+  border-top: 1px solid var(--pk-border);
+  color: var(--pk-fg);
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+  will-change: transform;
+}
+#vscm-bar.hidden { display: none; }
+
+.pk-rows {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.pk-row {
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-x;
+}
+.pk-row::-webkit-scrollbar { display: none; }
+
+.pk-key {
+  flex: 0 0 auto;
+  min-width: calc(var(--pk-h) * .95);
+  height: var(--pk-h);
+  padding: 0 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 7px;
+  background: var(--pk-key);
+  color: var(--pk-key-fg);
+  font-size: 15px;
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  line-height: 1;
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: background .08s, transform .08s;
+}
+.pk-key.pk-wide { font-family: system-ui, -apple-system, Roboto, sans-serif; font-size: 13px; }
+.pk-key.down { background: var(--pk-accent); color: var(--pk-accent-fg); transform: scale(.96); }
+.pk-key.pk-mod.armed { border-color: var(--pk-accent); color: var(--pk-accent-fg); background: color-mix(in srgb, var(--pk-accent) 55%, var(--pk-key)); }
+.pk-key.pk-mod.locked { background: var(--pk-accent); color: var(--pk-accent-fg); box-shadow: inset 0 -3px 0 rgba(255, 255, 255, .6); }
+.pk-key.pk-pad { touch-action: none; min-width: calc(var(--pk-h) * 1.6); font-size: 18px; }
+
+.pk-arrows {
+  flex: 0 0 auto;
+  display: grid;
+  grid-template-columns: repeat(3, calc(var(--pk-h) * .95));
+  grid-auto-rows: var(--pk-h);
+  gap: 4px;
+}
+.pk-arrows .pk-key { min-width: 0; padding: 0; font-family: system-ui, sans-serif; }
+.pk-arrows.single { grid-template-columns: repeat(6, calc(var(--pk-h) * .95)); }
+
+/* ---------------- floating menu button (bar hidden) ---------------- */
+
+#vscm-fab {
+  position: fixed;
+  right: calc(12px + env(safe-area-inset-right));
+  bottom: calc(40px + env(safe-area-inset-bottom));
+  z-index: 2147483000;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--pk-accent);
+  color: var(--pk-accent-fg);
+  font-size: 20px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, .35);
+  opacity: .85;
+  user-select: none;
+  -webkit-user-select: none;
+}
+#vscm-fab.hidden { display: none; }
+#vscm-kbfab {
+  position: fixed;
+  right: calc(16px + env(safe-area-inset-right));
+  bottom: calc(92px + env(safe-area-inset-bottom));
+  z-index: 2147483000;
+  width: 36px; height: 36px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 18px; user-select: none; cursor: pointer;
+  background: var(--pk-sheet); color: var(--pk-fg);
+  border: 1px solid var(--pk-border);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, .3);
+  -webkit-tap-highlight-color: transparent;
+  opacity: .9;
+}
+#vscm-kbfab.hidden { display: none; }
+#vscm-kbfab { touch-action: none; }
+/* locked (double-tap): ring + lock badge; locked closed also strikes the keyboard out */
+#vscm-kbfab.locked { box-shadow: 0 0 0 3px var(--pk-accent), 0 2px 8px rgba(0, 0, 0, .3); }
+#vscm-kbfab.locked::after { /* padlock badge, drawn so it needs no emoji font */
+  content: ''; position: absolute; right: -6px; top: -7px; width: 18px; height: 18px; border-radius: 50%;
+  background: var(--pk-accent) no-repeat center / 11px 11px url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='none' stroke='white' stroke-width='2' d='M5 7V5a3 3 0 0 1 6 0v2'/%3E%3Crect x='3' y='7' width='10' height='8' rx='1.5' fill='white'/%3E%3C/svg%3E");
+  box-shadow: 0 0 0 1.5px var(--pk-sheet);
+}
+#vscm-kbfab.locked-closed { opacity: .75; }
+#vscm-kbfab.locked-closed::before {
+  content: ''; position: absolute; left: 6px; right: 6px; top: 50%; height: 2px;
+  background: #d33; transform: rotate(-35deg); border-radius: 1px;
+}
+#vscm-kbfab.dragging { opacity: .7; transform: scale(1.15); transition: none; }
+#vscm-kbfab.open { background: var(--pk-accent); color: var(--pk-accent-fg); border-color: transparent; }
+
+/* ---------------- quick actions sheet ---------------- */
+
+#vscm-sheet-wrap { position: fixed; inset: 0; z-index: 2147483100; }
+.pk-backdrop { position: absolute; inset: 0; background: rgba(0, 0, 0, .35); }
+.pk-sheet {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  max-height: 75vh;
+  overflow-y: auto;
+  padding: 6px 12px calc(16px + env(safe-area-inset-bottom));
+  background: var(--pk-sheet);
+  color: var(--pk-fg);
+  border-radius: 14px 14px 0 0;
+  border-top: 1px solid var(--pk-border);
+  box-shadow: 0 -8px 30px rgba(0, 0, 0, .4);
+  user-select: none;
+  -webkit-user-select: none;
+  animation: pk-up .16s ease-out;
+}
+@keyframes pk-up { from { translate: 0 30px; opacity: 0; } to { translate: 0 0; opacity: 1; } }
+.pk-grip { width: 40px; height: 4px; border-radius: 2px; background: var(--pk-border); margin: 4px auto 6px; }
+.pk-section {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: .08em;
+  opacity: .65;
+  margin: 12px 2px 6px;
+}
+.pk-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(78px, 1fr));
+  gap: 6px;
+}
+.pk-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 62px;
+  padding: 6px 4px;
+  border-radius: 10px;
+  background: var(--pk-key);
+  color: var(--pk-key-fg);
+  text-align: center;
+  cursor: pointer;
+}
+.pk-item:active { background: var(--pk-accent); color: var(--pk-accent-fg); }
+.pk-icon { font-size: 18px; line-height: 1; font-family: ui-monospace, Menlo, monospace; }
+.pk-label { font-size: 11.5px; line-height: 1.15; }
+
+/* ---------------- settings modal ---------------- */
+
+.pk-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483200;
+  background: rgba(0, 0, 0, .45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+}
+.pk-modal-card {
+  width: 100%;
+  max-width: 560px;
+  max-height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: var(--pk-sheet);
+  color: var(--pk-fg);
+  border: 1px solid var(--pk-border);
+  border-radius: 12px;
+  overflow: hidden;
+}
+.pk-modal-head, .pk-modal-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--pk-border);
+}
+.pk-modal-foot { border-bottom: 0; border-top: 1px solid var(--pk-border); justify-content: flex-end; }
+.pk-modal-body { padding: 10px 14px; overflow-y: auto; font-size: 14px; }
+.pk-field { display: flex; flex-direction: column; gap: 6px; margin: 10px 0; }
+.pk-input {
+  width: 100%;
+  padding: 8px;
+  font-size: 14px;
+  border-radius: 6px;
+  border: 1px solid var(--pk-border);
+  background: var(--pk-key);
+  color: var(--pk-key-fg);
+}
+textarea.pk-input { font-family: ui-monospace, Menlo, Consolas, monospace; resize: vertical; }
+.pk-range { width: 100%; }
+.pk-check { display: flex; align-items: center; gap: 6px; margin: 8px 0; flex-wrap: wrap; }
+.pk-check input { width: 18px; height: 18px; }
+.pk-check code { font-size: 12px; word-break: break-all; }
+.pk-dim { opacity: .55; }
+.pk-help { font-size: 12px; opacity: .75; margin: 6px 0; word-break: break-word; }
+.pk-warn { color: #e5a00d; opacity: 1; }
+.pk-btn {
+  padding: 8px 14px;
+  border-radius: 6px;
+  border: 0;
+  font-size: 14px;
+  background: var(--pk-accent);
+  color: var(--pk-accent-fg);
+  cursor: pointer;
+}
+.pk-btn[disabled] { opacity: .5; }
+.pk-btn.pk-danger { background: #c72e2e; color: #fff; margin-top: 6px; }
+.pk-done {
+  position: fixed; inset: 0; z-index: 2147483647; display: flex; align-items: center; justify-content: center;
+  padding: 16px; background: var(--pk-bg); color: var(--pk-fg);
+}
+.pk-btn.pk-ghost { background: transparent; color: var(--pk-fg); border: 1px solid var(--pk-border); }
+details summary { cursor: pointer; margin: 6px 0; }
+
+/* ---------------- toast ---------------- */
+
+#vscm-toast {
+  position: fixed;
+  left: 50%;
+  top: calc(12px + env(safe-area-inset-top));
+  transform: translateX(-50%) translateY(-120%);
+  z-index: 2147483300;
+  padding: 8px 14px;
+  border-radius: 8px;
+  background: var(--pk-sheet);
+  color: var(--pk-fg);
+  border: 1px solid var(--pk-border);
+  font-size: 13px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, .35);
+  transition: transform .18s ease;
+  pointer-events: none;
+}
+#vscm-toast.show { transform: translateX(-50%) translateY(0); }
+
+/* ---------------- VS Code dialogs on narrow screens ---------------- */
+
+@media (max-width: 600px) {
+  .monaco-workbench .monaco-dialog-box {
+    min-width: 0 !important;
+    width: calc(100vw - 16px) !important;
+    max-width: calc(100vw - 16px) !important;
+    padding: 14px !important;
+  }
+  .monaco-workbench .monaco-dialog-box .dialog-message-row { padding: 0 !important; }
+  .monaco-workbench .monaco-dialog-box .dialog-icon { display: none !important; }
+  .monaco-workbench .monaco-dialog-box .dialog-message-container { padding-left: 0 !important; }
+  .monaco-workbench .monaco-dialog-box .dialog-buttons {
+    flex-wrap: wrap !important;
+    gap: 8px;
+  }
+  .monaco-workbench .monaco-dialog-box .dialog-buttons > .monaco-button,
+  .monaco-workbench .monaco-dialog-box .dialog-buttons-row .monaco-button {
+    max-width: none !important;
+    min-width: 0 !important;
+    flex: 1 1 100%;
+    margin: 0 !important;
+  }
+}
+
+/* ================================================================== */
+/* Phone layout (html.pk-phone): set by width, see mobile.js.          */
+/* Wide screens never get this class: desktop VS Code stays untouched. */
+/* ================================================================== */
+
+/* ☰ button, sitting in the left end of VS Code's title bar */
+#pk-burger {
+  position: fixed; left: 0; top: 0; z-index: 45;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 20px; color: var(--pk-fg); background: transparent;
+  -webkit-tap-highlight-color: transparent; user-select: none; cursor: pointer;
+}
+#pk-burger.hidden { display: none; }
+#pk-burger.open { color: var(--pk-accent-fg); background: var(--pk-accent); }
+html.pk-phone .monaco-workbench .part.titlebar > .titlebar-container { padding-left: 40px; box-sizing: border-box; }
+/* finger-sized title bar buttons (layout toggles: left / panel / right, accounts, settings) */
+html.pk-phone .monaco-workbench .part.titlebar .titlebar-right .action-item { margin: 0 1px; }
+html.pk-phone .monaco-workbench .part.titlebar .titlebar-right .action-label { padding: 6px !important; width: auto !important; height: auto !important; }
+
+/* The two drawers slide in from their own side */
+html.pk-phone .monaco-workbench .part.sidebar { animation: pk-from-left .18s ease-out; }
+html.pk-phone .monaco-workbench .part.auxiliarybar { animation: pk-from-right .18s ease-out; }
+@keyframes pk-from-left { from { transform: translateX(-30%); opacity: .4; } }
+@keyframes pk-from-right { from { transform: translateX(30%); opacity: .4; } }
+
+/* Side bar = full-screen drawer between title bar and status bar. VS Code
+   still renders and lays it out; this only puts it on top of the editor. */
+html.pk-phone .monaco-workbench .part.sidebar,
+html.pk-phone .monaco-workbench .part.auxiliarybar {
+  position: fixed !important;
+  left: 0 !important; right: auto !important;
+  top: var(--pk-dtop, 0px) !important;
+  width: 100vw !important;
+  height: var(--pk-dh, 100%) !important;
+  z-index: 40;
+}
+html.pk-phone .monaco-workbench .part.sidebar :is(.content, .composite, .title, .header-or-footer,
+  .split-view-container, .split-view-view, .pane, .pane-header, .pane-body,
+  .monaco-list, .monaco-list-rows, .monaco-scrollable-element, .monaco-tree, .welcome-view),
+html.pk-phone .monaco-workbench .part.auxiliarybar :is(.content, .composite, .title, .header-or-footer,
+  .split-view-container, .split-view-view, .pane, .pane-header, .pane-body,
+  .monaco-list, .monaco-list-rows, .monaco-scrollable-element) {
+  width: 100% !important; max-width: none !important;
+}
+/* Files drawer: the view switcher (Explorer, Search, Source Control, Run,
+   Extensions…) as a column on the LEFT, like desktop's activity bar, instead
+   of a row on top. VS Code keeps it in the side bar header (activity bar
+   location "top"), so it only exists while the drawer is open and the editor
+   keeps the full width. Only the drawing changes; VS Code still owns it. */
+html.pk-phone .monaco-workbench .part.sidebar {
+  display: grid !important;
+  grid-template-columns: 48px minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+}
+html.pk-phone .monaco-workbench .part.sidebar > .composite.header {
+  grid-column: 1; grid-row: 1 / span 2;
+  width: 48px !important; height: 100% !important; max-width: 48px !important; padding: 0 !important; box-sizing: border-box;
+  overflow-y: auto; overflow-x: hidden; scrollbar-width: none;
+  border-right: 1px solid var(--vscode-sideBarSectionHeader-border, var(--vscode-panel-border, rgba(128, 128, 128, .25)));
+  background: var(--vscode-activityBar-background, inherit);
+}
+html.pk-phone .monaco-workbench .part.sidebar > .composite.title { grid-column: 2; grid-row: 1; width: auto !important; }
+html.pk-phone .monaco-workbench .part.sidebar > .content { grid-column: 2; grid-row: 2; width: auto !important; height: auto !important; min-height: 0; overflow: hidden; }
+html.pk-phone .monaco-workbench .part.sidebar > .composite.header .composite-bar-container {
+  flex-direction: column !important; align-items: stretch; height: auto !important; width: 48px !important; padding: 0 !important;
+}
+html.pk-phone .monaco-workbench .part.sidebar > .composite.header :is(.menubar, .menubar-menu-button) { width: 48px !important; height: 44px !important; justify-content: center; }
+html.pk-phone .monaco-workbench .part.sidebar > .composite.header .composite-bar,
+html.pk-phone .monaco-workbench .part.sidebar > .composite.header .composite-bar .monaco-action-bar { width: 48px !important; height: auto !important; }
+html.pk-phone .monaco-workbench .part.sidebar > .composite.header .composite-bar .actions-container { flex-direction: column !important; align-items: flex-start !important; height: auto !important; }
+html.pk-phone .monaco-workbench .part.sidebar > .composite.header .composite-bar .action-item .action-label {
+  min-width: 0; width: 48px !important; height: 48px !important; margin: 0 !important; padding: 0 !important;
+  display: flex !important; align-items: center; justify-content: center; background-position: center;
+}
+/* count badges (updates, changes) sit inside the column's top-right corner */
+html.pk-phone .monaco-workbench .part.sidebar > .composite.header .composite-bar .action-item .badge {
+  position: absolute !important; top: 6px !important; right: 4px !important; left: auto !important; bottom: auto !important;
+}
+/* Every view gets a slot in the column (the column scrolls if they don't fit).
+   VS Code decides how many icons fit by adding up their measured widths, as
+   if they were still a row, against the drawer's width, and hides the rest
+   behind "…". So each slot measures 2px wide and the 40px tile overflows it:
+   they all fit. */
+html.pk-phone .monaco-workbench .part.sidebar > .composite.header .composite-bar .action-item .active-item-indicator { display: none !important; }
+html.pk-phone .monaco-workbench .part.sidebar > .composite.header .composite-bar .action-item {
+  width: 2px !important; min-width: 0 !important; height: 40px !important; margin: 4px !important;
+  overflow: visible !important; position: relative; flex: none !important; display: block !important;
+}
+html.pk-phone .monaco-workbench .part.sidebar > .composite.header .composite-bar .action-item .action-label {
+  position: absolute !important; left: 0; top: 0; z-index: 1;
+  width: 40px !important; height: 40px !important; margin: 0 !important; border-radius: 10px;
+}
+html.pk-phone .monaco-workbench .part.sidebar > .composite.header .composite-bar .action-item .action-label::before { position: static !important; margin: 0 !important; }
+html.pk-phone .monaco-workbench .part.sidebar > .composite.header .composite-bar .action-item .badge { z-index: 2; left: 26px !important; right: auto !important; }
+/* the selected view: a solid tile in the accent colour, icon centred */
+html.pk-phone .monaco-workbench .part.sidebar > .composite.header .composite-bar .action-item.checked .action-label {
+  /* (VS Code forces these labels' background colour, so the fill is an inset shadow) */
+  box-shadow: inset 0 0 0 20px var(--vscode-button-background, var(--vscode-focusBorder, #0078d4)) !important;
+  color: var(--vscode-button-foreground, #fff) !important; opacity: 1;
+}
+html.pk-phone .monaco-workbench .part.sidebar > .composite.header .composite-bar .action-item:not(.checked) .action-label { opacity: .75; }
+
+/* the sash between drawer and editor is meaningless on a phone */
+html.pk-phone .monaco-workbench > .monaco-grid-view .monaco-sash.vertical { pointer-events: none; }
+
+/* Bigger tap targets for the view tabs at the top of the drawer
+   (list rows keep VS Code's heights: their positions are computed in JS) */
+html.pk-phone .monaco-workbench .tabs-container { scrollbar-width: none; }
+
+/* "reload for the other layout" banner */
+#pk-banner {
+  position: fixed; left: 8px; right: 8px; top: 8px; z-index: 2147483600; /* above our dialogs */
+  display: flex; gap: 8px; align-items: center; padding: 8px 10px; border-radius: 10px;
+  background: var(--pk-sheet); color: var(--pk-fg); border: 1px solid var(--pk-border);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, .35); font: 14px system-ui, -apple-system, Roboto, sans-serif;
+}
+#pk-banner span { flex: 1; }
+
+/* invisible field that lets the ⌨ button open the keyboard on any screen */
+#pk-catcher {
+  position: fixed; left: 0; bottom: 0; width: 1px; height: 1px; padding: 0; border: 0;
+  opacity: 0; pointer-events: none; resize: none; font-size: 16px; /* 16px: no iOS zoom */
+}
+
+/* ✕ on popups (pickers, menus, hovers…) on touch screens */
+#pk-popclose {
+  position: fixed; z-index: 2147483001; width: 32px; height: 32px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  font: 16px/1 system-ui, -apple-system, Roboto, sans-serif; color: var(--pk-fg);
+  background: var(--pk-sheet); border: 1px solid var(--pk-border); box-shadow: 0 2px 10px rgba(0, 0, 0, .3);
+  -webkit-tap-highlight-color: transparent; user-select: none; cursor: pointer; touch-action: manipulation;
+}
+#pk-popclose.hidden { display: none; }
+#pk-popclose:active { background: var(--pk-accent); color: var(--pk-accent-fg); }
+/* Phone: pickers and input boxes (command palette, extension prompts) use the
+   full width instead of a narrow box in the middle */
+html.pk-phone .monaco-workbench .quick-input-widget {
+  left: 4px !important; right: 4px !important; margin-left: 0 !important;
+  width: auto !important; max-width: none !important;
+}
+/* Phone: no side-by-side editors (mobile.js joins any split back into tabs),
+   so the split buttons in the editor's title bar are hidden */
+html.pk-phone .monaco-workbench .part.editor .editor-actions .action-item:has(.codicon-split-horizontal, .codicon-split-vertical) { display: none !important; }
+/* VS Code Mobile running a command behind the scenes: keep the palette invisible */
+html.pk-quiet .monaco-workbench .quick-input-widget { opacity: 0 !important; pointer-events: none !important; }
+/* Phone: no hover, so every editor tab shows its close ✕ (a PC shows it on
+   the active tab and on hover) */
+html.pk-phone .monaco-workbench .part.editor .tabs-container > .tab > .tab-actions .action-label { opacity: 1 !important; }
+
+/* Agents drawer (right): the view tabs at the top get room between them, and
+   every view is there; the row scrolls sideways when they don't fit. As in
+   the files drawer, VS Code would otherwise hide the views it thinks don't
+   fit behind "…": each slot measures 2px for VS Code (margins don't count),
+   and the 40px tile overflows it. */
+html.pk-phone .monaco-workbench .part.auxiliarybar > .composite.header {
+  overflow-x: auto !important; overflow-y: hidden !important; scrollbar-width: none;
+}
+html.pk-phone .monaco-workbench .part.auxiliarybar > .composite.header::-webkit-scrollbar { display: none; }
+html.pk-phone .monaco-workbench .part.auxiliarybar > .composite.header :is(.composite-bar-container, .composite-bar, .composite-bar .monaco-action-bar, .composite-bar .actions-container) {
+  width: max-content !important; max-width: none !important; overflow: visible !important;
+}
+html.pk-phone .monaco-workbench .part.auxiliarybar > .composite.header .composite-bar .actions-container { padding: 0 8px 0 6px !important; }
+html.pk-phone .monaco-workbench .part.auxiliarybar > .composite.header .composite-bar .action-item {
+  width: 2px !important; min-width: 0 !important; margin: 0 46px 0 0 !important; padding: 0 !important;
+  overflow: visible !important; position: relative; flex: none !important;
+}
+html.pk-phone .monaco-workbench .part.auxiliarybar > .composite.header .composite-bar .action-item:last-child { margin-right: 40px !important; }
+html.pk-phone .monaco-workbench .part.auxiliarybar > .composite.header .composite-bar .action-item .action-label {
+  position: absolute !important; left: 0; top: 50%; transform: translateY(-50%); z-index: 1;
+  width: 40px !important; height: 30px !important; margin: 0 !important; padding: 0 !important; border-radius: 8px;
+  display: flex !important; align-items: center; justify-content: center;
+}
+html.pk-phone .monaco-workbench .part.auxiliarybar > .composite.header .composite-bar .action-item .action-label::before { position: static !important; margin: 0 !important; }
+html.pk-phone .monaco-workbench .part.auxiliarybar > .composite.header .composite-bar .action-item .active-item-indicator { display: none !important; }
+html.pk-phone .monaco-workbench .part.auxiliarybar > .composite.header .composite-bar .action-item .badge { z-index: 2; left: 26px !important; right: auto !important; top: 0 !important; }
+html.pk-phone .monaco-workbench .part.auxiliarybar > .composite.header .composite-bar .action-item.checked .action-label {
+  box-shadow: inset 0 0 0 20px var(--vscode-button-background, var(--vscode-focusBorder, #0078d4)) !important;
+  color: var(--vscode-button-foreground, #fff) !important; opacity: 1;
+}
+html.pk-phone .monaco-workbench .part.auxiliarybar > .composite.header .composite-bar .action-item:not(.checked) .action-label { opacity: .75; }
+
+/* ---------------- import dialog ---------------- */
+.pk-source { align-items: flex-start; padding: 6px 0; flex-wrap: nowrap; }
+.pk-source input { margin-top: 2px; flex: none; }
+.pk-source .pk-help { margin: 0; }
+.pk-row { display: flex; gap: 6px; margin: 6px 0; }
+.pk-row .pk-input { flex: 1; min-width: 0; }
+.pk-log { max-height: 30vh; overflow: auto; font-size: 11px; white-space: pre-wrap; word-break: break-word; background: rgba(127, 127, 127, .12); padding: 8px; border-radius: 6px; margin: 8px 0 0; }
+.pk-log.hidden { display: none; }
+.pk-check.pk-nowrap { flex-wrap: nowrap; }
+.pk-check.pk-nowrap > span { flex: 1; min-width: 0; }
+
+/* Markdown preview in the same tab (VS Code Mobile's button, on by default):
+   while that button is there, hide VS Code's "Open Preview to the Side" and
+   "Show Source", which open a second editor beside the file. With the
+   setting off, the button and so this rule go away. */
+.editor-actions:has(.action-label[aria-label^="Preview in This Tab"]) .action-item:has(> .codicon-open-preview),
+.editor-actions:has(.action-label[aria-label^="Show Source in This Tab"]) .action-item:has(> .action-label[aria-label="Show Source"]) { display: none !important; }

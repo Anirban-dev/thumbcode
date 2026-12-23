@@ -1,0 +1,192 @@
+# Mobile guide
+
+Everything in VS Code works as usual. This page covers what VS Code Mobile adds for touch screens.
+
+## Notifications
+
+Swipe a VS Code notification (an error or info pop-up, or a row in the notifications list) sideways to dismiss it. A short swipe springs back.
+
+## Popups
+
+Phones have no Esc key, and extensions' popups aren't made for touch. So whenever a popup is open, a round **✕** sits at its corner; tap it to close the popup, the same as pressing Esc. This works for the command palette, extension pickers and input boxes, context menus, suggestions, parameter hints and hovers. Dialogs, notifications, find and peek have their own ✕.
+
+On phones, pickers and input boxes use the full screen width.
+
+## Phone layout
+
+VS Code Mobile adapts to the screen width, like a responsive website:
+
+| Screen | You get |
+|---|---|
+| PC, laptop, wide tablet | The normal desktop VS Code, exactly as in code-server on a PC |
+| Phone (portrait or landscape), narrow window | The **phone layout**, with every feature still there |
+
+In the phone layout:
+
+- **The editor is the home screen.** VS Code Mobile always starts there, even if a side bar or Chat was open last time.
+- **☰ at the top left** (or a swipe from the left edge) opens and closes the **files drawer**: VS Code's side bar. It works even while you are typing in the terminal.
+- **The three layout toggles at the top right** of the title bar work like on desktop: files drawer (left side bar), bottom panel (terminal, problems…), and **agents drawer** (right side bar: Chat and other agent views). A swipe from the right edge also opens the agents drawer.
+- **Every tab has its ✕** to close it; on a PC it only appears on hover. Tabs that don't fit scroll sideways.
+- **One editor at a time:** there's no side-by-side split on a phone. The split buttons are hidden, and anything that would open a file beside another (Ctrl+\\, "Open to the Side", Markdown preview, extensions) puts it in a tab instead. PCs and wider screens still split as normal.
+- **The agents drawer's view tabs** (Chat and extension panels) sit in a spaced row at its top. All of them are there; the row scrolls sideways when they don't fit, and the selected one is a solid tile.
+- Only one drawer is open at a time; opening one closes the other. The icon column on the left of the files drawer switches between Explorer, Search, Source Control, Run & Debug, Extensions and any extension views. All of them are in the column, which scrolls if they don't fit. The selected one is a solid tile in the accent colour.
+- **VS Code's own menu** (File, Edit, Selection, View, Go, Run, Terminal, Help) is the ≡ at the top of the drawer. It's also in the quick-actions sheet as **Menu Bar**.
+- **Tapping a file** in the drawer opens it and closes the drawer.
+- The editor and terminal use the full width.
+- Phone-friendly VS Code defaults apply: no minimap, word wrap, larger scrollbars, autosave, smaller fonts, no glyph margin. Anything you set in `settings.json` still wins, and your PC keeps its own layout.
+- Rotate the phone or resize the window and the drawer adapts at once. When you cross between phone and desktop size, a banner offers a reload to switch VS Code's defaults too.
+
+To force one layout, use ☰ → Mobile Settings → **Layout**: Automatic, Always phone, or Always desktop.
+
+## Markdown preview
+
+A `.md` file has a **Preview** button (the preview icon) at the right of its tab bar, on phones and PCs.
+- **Preview** shows the rendered page in the same tab. **Show Source**, in the same place, goes back to the text. There's no split and no second tab.
+- **Ctrl+Shift+V** (Cmd+Shift+V on a Mac) does the same from the text. Inside the preview it doesn't work: VS Code's preview treats Ctrl+V-style keys as paste. Use the button there.
+- It's VS Code's own preview, so links, images, scrolling and the preview's security settings work as usual.
+- A file with unsaved changes keeps its text tab open next to the preview, so nothing is lost.
+
+**Want the preview beside the file instead?** It's all still there:
+- **Ctrl+K V**, or the Command Palette → *Markdown: Open Preview to the Side*, always works.
+- To get VS Code's usual buttons back, turn off **VS Code Mobile › Markdown Preview In Same Tab** in Settings (`"vscodeMobile.markdownPreviewInSameTab": false`). The title bar then shows *Open Preview to the Side* again, and Ctrl+Shift+V opens the preview as its own tab.
+- On a phone, a side-by-side preview becomes a tab, because phones keep one editor at a time.
+
+## The key bar
+
+On a touch device, a two-row key bar appears **while the phone keyboard is open**. It sits right on top of the keyboard, and VS Code shrinks so the cursor is never hidden. When the keyboard closes, the bar goes away and the full screen is yours again.
+
+The small round **⌨ button is always on screen** (bottom center by default):
+- When the keyboard is closed, it brings up the keyboard **on any screen**, and the key bar comes with it. It types into the field you were last in, otherwise an open file, a terminal, or another text box on screen (Chat, Search, …). If there's nothing to type into, the keyboard still opens; tap a field and it stays up. It also works when you swiped the keyboard away but the cursor is still there.
+- When the keyboard is open, it turns blue and sits just above the key bar; tap it to hide the keyboard.
+- **It stays where it is** whether the keyboard is open or not. Only if the keyboard or key bar would cover it does it move up, just far enough to sit above them. It never covers other buttons (☰, the status bar, notifications); if it would, it moves up out of the way.
+- **Drag it** anywhere on the screen. The spot is remembered on that device; ☰ → Mobile Settings → Reset puts it back.
+- **Phones and tablets only:** the button doesn't appear on a PC (one with a mouse or touchpad), even if it has a touch screen.
+- The lock also covers text boxes inside extension panels, such as Claude Code's chat box.
+- **Double-tap it to lock the keyboard** the way it is right now. A single tap waits a moment (300 ms) to see whether a second tap follows, so a double-tap never opens or closes the keyboard first:
+  - *locked closed* (keyboard struck out, blue ring, padlock): tapping into files, the terminal or text boxes won't bring the keyboard up. You keep the cursor, and a hardware keyboard still types.
+  - *locked open* (blue ring, padlock): the keyboard comes back after every tap elsewhere.
+  - A single tap unlocks it and opens or closes the keyboard. The lock is remembered after a reload.
+
+While the keyboard is closed, the round **☰** button below it opens the quick-actions menu. While the keyboard is open, that menu is the ☰ key on the bar.
+
+The bar never shows while the keyboard is closed.
+
+```
+┌──────────────────────────────────────────────────────────┬───────────────┐
+│ Esc ⇥ Ctrl Alt ⇧ ↶ ↷ Copy Paste Find ⌘P ☰  →scrolls     │ PgUp  ↑  PgDn │
+│ ⌨ ✥ { } ( ) [ ] ; = " ' < > / \ | & ! : , . _ - + …     │  ←    ↓   →   │
+└──────────────────────────────────────────────────────────┴───────────────┘
+```
+
+- **Swipe a row sideways** to reach more keys.
+- **Hold** arrows, Backspace, Enter or symbol keys to repeat them.
+- The arrow block on the right never scrolls away.
+
+| Key | Does |
+|---|---|
+| Esc, ⇥ | Escape, Tab. Tab accepts suggestions and indents. |
+| Ctrl Alt ⇧ (⌘ on iPad) | Sticky modifiers, see below |
+| ↶ ↷ | Undo, redo |
+| Copy / Paste | Clipboard (paste needs HTTPS and clipboard permission) |
+| Find | Find in file |
+| ⌘P | Command palette |
+| ☰ | Quick-actions menu |
+| ⌨ | Show or hide the phone keyboard without losing your place |
+| ✥ | Trackpad, see below |
+
+## Sticky modifiers
+
+Tap **Ctrl** and it lights up. The *next* key you press, on the bar or on your phone keyboard, gets Ctrl added:
+
+| You tap | Result |
+|---|---|
+| Ctrl → `s` | Save |
+| Ctrl → `c` (in terminal) | Stop the running program |
+| Ctrl → `/` | Toggle comment |
+| Ctrl → `p` | Go to file |
+| Ctrl → ⇧ → `p` | Command palette |
+| ⇧ → ← ← ← | Select text to the left |
+
+- Tap **once**: it applies to one key.
+- Tap **twice**: it locks (underlined) until you tap it again.
+- Tap **three times**: off.
+
+Tip: if your phone keyboard is Gboard (or another keyboard with word suggestions), Ctrl + letter works best in the phone layout, which turns off `editor.editContext`.
+
+## Trackpad key ✥
+
+Put your finger on ✥ and drag:
+- left/right moves the cursor by characters
+- up/down moves it by lines
+
+Tap ⇧ first to **select** while you drag.
+
+## Quick-actions menu ☰
+
+Big buttons, grouped like this:
+
+- **Go:** Commands, Go to File, Symbol, Line, Explorer, Search, Source Control, Run & Debug, Extensions
+- **Edit:** Save, Save All, Format, Comment, Rename, Quick Fix, Definition, References, Word Wrap
+- **View:** Sidebar, Terminal, New Terminal, Panel, Split, Close Editor, Zen Mode, Zoom In/Out, Reset Zoom, Fullscreen
+- **Tools:** Settings, Keyboard Shortcuts, Profiles, Theme, Run Task, Reload
+- **VS Code Mobile:** show/hide the key bar, Mobile Settings, Show Keyboard, Editor Zoom (on/off), Import…, Updates…, Uninstall…
+
+If you hide the key bar, a round ☰ button stays in the corner so you can bring it back.
+
+## Zooming the editor
+
+Pinch the editor with two fingers to make its text bigger or smaller. Only the editor zooms; the rest of the screen stays as it is, and a pinch anywhere else does nothing. The same works on a PC:
+- **Touchpad:** pinch over the editor.
+- **Mouse:** Ctrl + scroll wheel over the editor, one step per notch. Plain scrolling still scrolls.
+
+Each step is 10% of the font size, for all open editors. To go back to the normal size, use ☰ → **Reset Zoom** or press Ctrl+Alt+Shift+0. ☰ → **Zoom In** / **Zoom Out** work too.
+
+Don't want it? Turn it off with ☰ → **Editor Zoom** (it toggles), or untick *Zoom the editor* in Mobile Settings. The setting is per device.
+
+## Gestures
+
+| Gesture | Action |
+|---|---|
+| Swipe in from the **left edge** | Phone: files drawer. Wider screens: toggle the sidebar |
+| Swipe in from the **right edge** | Phone: agents drawer. Wider screens: toggle the terminal |
+
+Turn them off in Mobile Settings if they clash with your browser's back gesture.
+
+## Mobile Settings (☰ → Mobile Settings)
+
+These are saved per device, in the browser:
+
+- **Show key bar:** only while the keyboard is open (default), always (for desktops with a touch screen), or hidden
+- **Key rows:** one row per line, with keys separated by spaces (tokens below)
+- **Key height**, **arrow cluster**, **hold-to-repeat**, **vibration**, **edge swipes**
+- **Layout:** automatic by screen width (default), always phone, or always desktop
+- **Updates:** the VS Code version, Check now, **Update**, Update VS Code Mobile, and a switch to update automatically when VS Code Mobile starts (also in the menu as **Updates…**)
+- **Import:** bring settings and extensions over from code-server, VS Code, Cursor and others on the same machine (also in the menu as **Import…**)
+- **About & uninstall:** versions and paths. On an installed copy, the button that removes VS Code Mobile is here too (also in the menu as **Uninstall…**)
+
+### Key tokens
+
+Any single character types itself (`{`, `$`, `=`…). Named keys:
+
+| Group | Tokens |
+|---|---|
+| Keys | `esc tab enter bksp del space home end pgup pgdn up down left right f1`…`f12` |
+| Modifiers | `ctrl alt shift cmd` |
+| Editing | `undo redo copy cut paste selall selline selword indent outdent lineup linedown dupline comment format` |
+| Navigation | `find replace palette files def rename fix suggest` |
+| Panels | `term side save ctrlc` |
+| VS Code Mobile | `menu kbd pad` |
+
+Example layout for heavy coding:
+
+```
+esc tab ctrl shift save files palette comment format fix menu
+kbd pad { } ( ) [ ] ; = < > / " ' _ - + * & | ! bksp enter
+```
+
+## Tips
+
+- **Rotate to landscape** for a wide editor. The bar adapts.
+- **Pinch-zoom is disabled** so taps aren't misread. Use ☰ → Font +/− for the editor, or Settings → `window.zoomLevel` for the whole UI.
+- **Long-press** in the editor opens VS Code's context menu.
+- **Add to Home Screen** hides the browser bar and gives you more room.

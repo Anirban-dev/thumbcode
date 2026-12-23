@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+# End-to-end check of a release bundle, as a user gets it: install.sh installs
+# the bundle into a throwaway HOME, VS Code Mobile starts on a spare port, the
+# editor page, the API and the CLI answer, then `vscode-mobile uninstall` removes
+# it. Your own ~/.local and running instances are never touched.
+#
+#   scripts/smoke-test.sh [bundle.tar.gz]     # default: builds one for this CPU
+#   VSCODE_MOBILE_PORT=3125 scripts/smoke-test.sh    # port to use (default 3125)
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+case "$(uname -m)" in x86_64|amd64) ARCH=x64 ;; aarch64|arm64) ARCH=arm64 ;; *) ARCH=armhf ;; esac
+BUNDLE="${1:-}"
+if [ -z "$BUNDLE" ]; then
+  bash "$ROOT/scripts/build-dist.sh" "$ARCH"
+  BUNDLE="$ROOT/dist/vs-code-mobile-linux-$ARCH.tar.gz"
+fi
+BUNDLE="$(cd "$(dirname "$BUNDLE")" && pwd)/$(basename "$BUNDLE")"
+PORT="${VSCODE_MOBILE_PORT:-3125}"
+T="$(mktemp -d)"
+H="$T/home"; mkdir -p "$H"
+run() { env -i HOME="$H" PATH="$H/.local/bin:/usr/bin:/bin" VSCODE_MOBILE_PORT="$PORT" VSCODE_MOBILE_UPDATE_CHECK=0 "$@"; }
+pc() { run "$H/.local/bin/vscode-mobile" "$@"; }
+stop_it() {  # by its pid file, so a failed test never leaves it running
+  local f="$H/.local/share/vscode-mobile/vscode-mobile.pid"
+  [ -f "$f" ] && kill -TERM "$(cat "$f")" 2>/dev/null || true
+  sleep 1
+}
+fail() {
+  echo "FAIL: $*" >&2
+  tail -n 30 "$H/.local/share/vscode-mobile/vscode-mobile.log" >&2 2>/dev/null || true
+  stop_it; rm -rf "$T"; exit 1
+}
+has() { grep -q -- "$2" <<<"$1"; }   # (no pipes: grep -q + pipefail can fail on SIGPIPE)
+get() { curl -fsS "http://127.0.0.1:$PORT$1" 2>/dev/null || true; }
+ok() { echo "  ok: $*"; }
+
+echo "==> install $BUNDLE into $H"
+run VSCODE_MOBILE_SOURCE="$BUNDLE" VSCODE_MOBILE_NO_START=1 bash "$ROOT/install.sh" > "$T/install.log" 2>&1 || { cat "$T/install.log"; fail "install.sh"; }
+[ -x "$H/.local/bin/vscode-mobile" ] || fail "vscode-mobile command missing"
+[ -x "$H/.local/lib/vscode-mobile/vendor/openvscode-server/node" ] || fail "bundled VS Code missing"
+[ -f "$H/.local/lib/vscode-mobile/vendor/openvscode-server/extensions/vscode-mobile/package.json" ] || fail "built-in extension missing"
+ok "installed"
+
+echo "==> start on port $PORT"
+pc start > "$T/start.log" 2>&1 || { cat "$T/start.log"; fail "vscode-mobile start"; }
+for _ in $(seq 1 60); do curl -fsS "http://127.0.0.1:$PORT/__vscode-mobile/health" >/dev/null 2>&1 && break; sleep 1; done
+has "$(get /__vscode-mobile/health)" '"ok":true' || fail "health"
+ok "health"
+page="$(curl -fsSL "http://127.0.0.1:$PORT/" -H 'accept: text/html')" || fail "editor page"
+has "$page" '/__vscode-mobile/mobile.js' || fail "mobile layer not injected"
+ok "editor page with mobile layer"
+has "$(get /__vscode-mobile/api/about)" '"installed":true' || fail "api/about"
+ok "api/about reports an installed copy"
+has "$(get /__vscode-mobile/api/update)" '"current":"' || fail "api/update"
+ok "api/update"
+code="$(curl -s -o /dev/null -w '%{http_code}' -X POST "http://127.0.0.1:$PORT/__vscode-mobile/api/uninstall")"
+[ "$code" = 403 ] || fail "write without x-vscode-mobile header should be refused (got $code)"
+ok "writes need the x-vscode-mobile header"
+python3 -m http.server 3126 --bind 127.0.0.1 >/dev/null 2>&1 & app=$!
+sleep 1
+has "$(get /proxy/3126/)" "Directory listing" || { kill $app; fail "port proxy"; }
+kill $app
+ok "port proxy /proxy/<port>/"
+pc import > /dev/null || fail "vscode-mobile import (list)"
+ok "vscode-mobile import"
+has "$(pc status 2>&1)" "running (pid" || fail "status"
+ok "vscode-mobile status"
+
+echo "==> uninstall"
+pc stop > /dev/null 2>&1 || stop_it
+run bash -c "yes n | '$H/.local/bin/vscode-mobile' uninstall" > "$T/uninstall.log" 2>&1 || { cat "$T/uninstall.log"; fail "uninstall"; }
+[ ! -e "$H/.local/lib/vscode-mobile" ] && [ ! -e "$H/.local/bin/vscode-mobile" ] || fail "files left after uninstall"
+sleep 1
+if pgrep -f "$H/.local/lib/vscode-mobile" >/dev/null; then
+  pkill -TERM -f "$H/.local/lib/vscode-mobile" || true   # only this test's own processes
+  fail "VS Code Mobile still running after stop + uninstall"
+fi
+ok "uninstalled, nothing left running"
+rm -rf "$T"
+echo "PASS"

@@ -1,0 +1,63 @@
+# VS Code Mobile behind Traefik v3 with HTTPS (Let's Encrypt) and a login.
+#
+# 1. Point DNS for code.example.com (and *.code.example.com if you want
+#    per-port dev URLs) at this server.
+# 2. Create the login:  htpasswd -nbB you 'a-long-password'
+#    and paste the output into VSCODE_MOBILE_BASIC_AUTH in .env, doubling every $:
+#      VSCODE_MOBILE_BASIC_AUTH=you:$$2y$$05$$...
+# 3. Set DOMAIN and ACME_EMAIL in .env, then:  docker compose -f docker-compose.traefik.yml up -d
+#    Update later:  docker compose -f docker-compose.traefik.yml pull && docker compose -f docker-compose.traefik.yml up -d
+services:
+  traefik:
+    image: traefik:v3.6   # v3.6+ needed for Docker Engine 29+ (older Traefik: "client version 1.24 is too old")
+    restart: unless-stopped
+    command:
+      - --providers.docker=true
+      - --providers.docker.exposedbydefault=false
+      - --entrypoints.web.address=:80
+      - --entrypoints.web.http.redirections.entrypoint.to=websecure
+      - --entrypoints.web.http.redirections.entrypoint.scheme=https
+      - --entrypoints.websecure.address=:443
+      - --certificatesresolvers.le.acme.email=${ACME_EMAIL}
+      - --certificatesresolvers.le.acme.storage=/letsencrypt/acme.json
+      - --certificatesresolvers.le.acme.httpchallenge.entrypoint=web
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - letsencrypt:/letsencrypt
+    networks: [web]
+
+  vscode-mobile:
+    # Prebuilt image (amd64 + arm64); VSCODE_MOBILE_TAG=full for the "fat" dev box.
+    image: ghcr.io/anirban-dev/vs-code-mobile:${VSCODE_MOBILE_TAG:-latest}
+    # build: { context: .., target: slim }   # or build from source
+    restart: unless-stopped
+    # No "ports:" — only Traefik can reach it, over the internal network.
+    volumes:
+      - vscode-mobile-data:/home/node/.vscode-mobile
+      - ./workspace:/workspace
+    environment:
+      - VSCODE_MOBILE_PUBLIC_URL=https://${DOMAIN}
+      - PUID=${PUID:-1000}   # `id -u` of the owner of ./workspace
+      - PGID=${PGID:-1000}
+    networks: [web]
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=web
+      - traefik.http.routers.vscode-mobile.rule=Host(`${DOMAIN}`)
+      - traefik.http.routers.vscode-mobile.entrypoints=websecure
+      - traefik.http.routers.vscode-mobile.tls.certresolver=le
+      - traefik.http.routers.vscode-mobile.middlewares=vscode-mobile-auth,vscode-mobile-headers
+      - traefik.http.services.vscode-mobile.loadbalancer.server.port=41739
+      - traefik.http.middlewares.vscode-mobile-auth.basicauth.users=${VSCODE_MOBILE_BASIC_AUTH}
+      - traefik.http.middlewares.vscode-mobile-headers.headers.stsSeconds=31536000
+
+networks:
+  web:
+    name: web
+
+volumes:
+  vscode-mobile-data:
+  letsencrypt:

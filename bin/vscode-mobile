@@ -1,0 +1,355 @@
+#!/usr/bin/env bash
+# vscode-mobile — control VS Code Mobile (mobile-first VS Code).
+# Installed by install.sh as ~/.local/bin/vscode-mobile. Run `vscode-mobile help`.
+set -euo pipefail
+
+SELF="$(readlink -f "${BASH_SOURCE[0]}")"
+APP="$(cd "$(dirname "$SELF")/.." && pwd)"
+DATA="${VSCODE_MOBILE_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/vscode-mobile}"
+ENV_FILE="$DATA/vscode-mobile.env"
+PID_FILE="$DATA/vscode-mobile.pid"
+LOG_FILE="$DATA/vscode-mobile.log"
+mkdir -p "$DATA"
+
+# Saved settings (vscode-mobile config KEY VALUE). Real env vars win.
+if [ -f "$ENV_FILE" ]; then
+  while IFS='=' read -r k v; do
+    [[ "$k" =~ ^VSCODE_MOBILE_[A-Z_]+$ ]] || continue
+    [ -n "${!k:-}" ] || export "$k=$v"
+  done < "$ENV_FILE"
+fi
+export VSCODE_MOBILE_DATA_DIR="$DATA"
+PORT="${VSCODE_MOBILE_PORT:-41739}"
+
+if [ -t 1 ]; then B=$'\e[1m'; G=$'\e[32m'; Y=$'\e[33m'; R=$'\e[31m'; D=$'\e[2m'; N=$'\e[0m'; else B= G= Y= R= D= N=; fi
+info() { echo "${G}✓${N} $*"; }
+warn() { echo "${Y}!${N} $*"; }
+die()  { echo "${R}✗${N} $*" >&2; exit 1; }
+
+# The Node runtime that ships inside openvscode-server: no system Node needed.
+find_node() {
+  local n="$APP/vendor/openvscode-server/node"
+  [ -x "$n" ] && { echo "$n"; return; }
+  die "VS Code server missing in $APP. Run: vscode-mobile update-vscode"
+}
+
+pid() { [ -f "$PID_FILE" ] && kill -0 "$(cat "$PID_FILE")" 2>/dev/null && cat "$PID_FILE"; }
+healthy() { curl -fsS -m 2 "http://127.0.0.1:$PORT/__vscode-mobile/health" >/dev/null 2>&1; }
+
+# code-server's {{port}} proxy, if VS Code Mobile lives next to it.
+proxy_template() {
+  if [ -n "${VSCODE_PROXY_URI:-}" ] && [[ "$VSCODE_PROXY_URI" == http*'{{port}}'* ]]; then echo "$VSCODE_PROXY_URI"; return; fi
+  local d
+  d="$(ps -eo args 2>/dev/null | grep -o -- '--proxy-domain [^ ]*' | head -1 | cut -d' ' -f2 || true)"
+  [ -n "$d" ] && echo "https://${d}/"
+}
+
+urls() {
+  echo "  ${G}➜${N}  Local:  http://127.0.0.1:$PORT/"
+  if [ -n "${VSCODE_MOBILE_PUBLIC_URL:-}" ]; then echo "  ${G}➜${N}  Public: ${B}${VSCODE_MOBILE_PUBLIC_URL%/}/${N}"; fi
+  local t; t="$(proxy_template)"
+  if [ -n "$t" ]; then echo "  ${G}➜${N}  Phone:  ${B}${t//\{\{port\}\}/$PORT}${N}  ${D}(code-server login)${N}"; fi
+}
+
+cmd_start() {
+  if p="$(pid)"; then info "already running (pid $p)"; urls; return; fi
+  if (exec 3<>"/dev/tcp/127.0.0.1/$PORT") 2>/dev/null; then
+    die "port $PORT is already in use (another VS Code Mobile started with 'npm start'?). Stop it first, or use another port: vscode-mobile config port 41740"
+  fi
+  [ -x "$APP/vendor/openvscode-server/bin/openvscode-server" ] || die "VS Code server missing. Run: vscode-mobile update-vscode"
+  local node; node="$(find_node)"
+  echo "--- $(date -Is) start" >> "$LOG_FILE"
+  # setsid: own session, so closing the terminal that started it doesn't stop it.
+  # The "&" must apply to setsid alone (not to "cd && setsid"): then $! is the
+  # server's own pid, which stop/restart/uninstall rely on.
+  cd "$APP"
+  setsid "$node" server.js >> "$LOG_FILE" 2>&1 < /dev/null &
+  echo $! > "$PID_FILE"
+  cd - >/dev/null
+  printf 'Starting VS Code Mobile'
+  for _ in $(seq 1 120); do
+    healthy && { echo; info "VS Code Mobile is running (pid $(cat "$PID_FILE"))"; urls; return; }
+    pid >/dev/null || { echo; tail -n 15 "$LOG_FILE"; die "VS Code Mobile exited. Log: $LOG_FILE"; }
+    printf '.'; sleep 0.5
+  done
+  echo; warn "still starting; check: vscode-mobile logs"
+}
+
+cmd_run() {  # foreground, for entrypoints and supervisors
+  local node; node="$(find_node)"
+  cd "$APP" && exec "$node" server.js "$@"
+}
+
+cmd_stop() {
+  local p; p="$(pid)" || { info "not running"; rm -f "$PID_FILE"; return; }
+  kill -TERM "$p"
+  for _ in $(seq 1 40); do kill -0 "$p" 2>/dev/null || { rm -f "$PID_FILE"; info "stopped"; return; }; sleep 0.25; done
+  kill -KILL "$p" 2>/dev/null || true; rm -f "$PID_FILE"; warn "had to force-stop"
+}
+
+cmd_status() {
+  local p
+  if p="$(pid)"; then
+    if healthy; then info "running (pid $p), VS Code ready"; else warn "running (pid $p), VS Code starting"; fi
+    urls
+  else
+    warn "not running  (start it: vscode-mobile start)"
+  fi
+  echo "  ${D}app:  $APP ($(cat "$APP/vendor/openvscode-server/.vscode-mobile-version" 2>/dev/null || echo 'VS Code not installed'))${N}"
+  echo "  ${D}data: $DATA${N}"
+  echo "  ${D}log:  $LOG_FILE${N}"
+}
+
+cmd_logs() { if [ "${1:-}" = "-f" ]; then tail -n 50 -f "$LOG_FILE"; else tail -n "${1:-80}" "$LOG_FILE"; fi; }
+
+cmd_config() {
+  touch "$ENV_FILE"; chmod 600 "$ENV_FILE"
+  if [ $# -eq 0 ]; then echo "${B}$ENV_FILE${N}"; cat "$ENV_FILE"; return; fi
+  local key="$1"; [[ "$key" == VSCODE_MOBILE_* ]] || key="VSCODE_MOBILE_${key^^}"
+  [[ "$key" =~ ^VSCODE_MOBILE_[A-Z_]+$ ]] || die "bad key: $1"
+  grep -v "^$key=" "$ENV_FILE" > "$ENV_FILE.tmp" || true
+  if [ $# -ge 2 ] && [ -n "$2" ]; then echo "$key=$2" >> "$ENV_FILE.tmp"; info "$key=$2"; else info "$key removed"; fi
+  mv "$ENV_FILE.tmp" "$ENV_FILE"
+  pid >/dev/null && warn "restart to apply: vscode-mobile restart" || true
+}
+
+cmd_update() {
+  local src; src="$(cat "$APP/.vscode-mobile-source" 2>/dev/null || true)"
+  [ -n "$src" ] || die "unknown install source; re-run install.sh"
+  local installer="$APP/install.sh"
+  [ -d "$src" ] && [ -f "$src/install.sh" ] && installer="$src/install.sh"
+  # Run a copy: the installer replaces $APP (and itself) while it runs.
+  local tmp; tmp="$(mktemp)"; cp "$installer" "$tmp"
+  local rc=0; VSCODE_MOBILE_SOURCE="$src" bash "$tmp" || rc=$?
+  rm -f "$tmp"; return $rc
+}
+
+cmd_update_vscode() {
+  bash "$APP/scripts/fetch-vscode.sh" "$APP/vendor/openvscode-server" --force
+  pid >/dev/null && { cmd_stop; cmd_start; } || true
+}
+
+cmd_autostart() {
+  cat <<EOF
+${B}Start VS Code Mobile automatically with the container${N}
+
+In a fat dev container the entrypoint (run as root) usually ends with
+"exec ... code-server". Add this just ${B}before${N} that line:
+
+${D}# ---- VS Code Mobile (mobile VS Code) as $(id -un), restarts if it crashes${N}
+setpriv --reuid=$(id -u) --regid=$(id -g) --init-groups \\
+    env HOME="$HOME" USER=$(id -un) VSCODE_MOBILE_DATA_DIR="$DATA" \\
+    sh -c 'while true; do "$SELF" run; sleep 3; done' \\
+    >> "$LOG_FILE" 2>&1 &
+
+Everything it uses is under $HOME/.local (app, VS Code, data), so it
+survives container rebuilds when ~/.local is a mounted volume.
+Without access to the entrypoint, start it by hand after a reboot:
+  vscode-mobile start
+EOF
+}
+
+host_path() {  # where a path inside the container lives on the host (bind mounts)
+  local f="$1" tgt src
+  tgt="$(findmnt -no TARGET -T "$f" 2>/dev/null || true)"; src="$(findmnt -no SOURCE -T "$f" 2>/dev/null || true)"
+  if [[ "$src" == *"["*"]" ]] && [ -n "$tgt" ] && [ "$tgt" != "/" ]; then
+    local hp="${src#*[}"; hp="${hp%]}"; echo "${hp}${f#$tgt}"
+  fi
+}
+
+cmd_traefik() {
+  local domain="" user="${USER:-admin}" pass="" upstream="" entry="websecure" resolver="le" apply=1 ports=0 auth=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --domain) domain="$2"; shift 2 ;; --user) user="$2"; shift 2 ;; --password) pass="$2"; shift 2 ;;
+      --upstream) upstream="$2"; shift 2 ;; --entrypoint) entry="$2"; shift 2 ;; --resolver) resolver="$2"; shift 2 ;;
+      --no-apply) apply=0; shift ;; --ports) ports=1; shift ;; --auth) auth="$2"; shift 2 ;; *) domain="$1"; shift ;;
+    esac
+  done
+  [ -n "$domain" ] || { [ -t 0 ] && read -rp "Domain for VS Code Mobile (e.g. mobile.example.com): " domain; }
+  [ -n "$domain" ] || die "usage: vscode-mobile traefik <domain> [--ports] [--auth MIDDLEWARE | --user U --password P] [--upstream http://host:port]"
+  # --auth: use a login middleware you already have in Traefik (Tinyauth,
+  # Authelia, Authentik… e.g. tinyauth@docker) instead of generating basic auth.
+  local mw="${auth:-vscode-mobile-auth}"
+  # --ports: also route <port>-<domain> (3000-mobile.example.com) to VS Code Mobile's
+  # port proxy, like code-server's --proxy-domain. Traefik v3 rule syntax.
+  local parent="${domain#*.}" rx="${domain//./\\.}" ports_router="" ports_labels=""
+  if [ "$ports" = 1 ]; then
+    ports_router="    vscode-mobile-ports:
+      # 3000-$domain shows the app on port 3000 (same login). Traefik v2: HostRegexp(\`{port:[0-9]+}-$domain\`)
+      # The certificate must cover *.$parent, which needs a DNS-challenge resolver.
+      rule: 'HostRegexp(\`^[0-9]+-$rx\$\`)'
+      entryPoints: [\"$entry\"]
+      tls:
+        certResolver: \"$resolver\"
+        domains:
+          - main: \"*.$parent\"
+      middlewares: [\"$mw\"]
+      service: vscode-mobile
+"
+    ports_labels="      - traefik.http.routers.vscode-mobile-ports.rule=HostRegexp(\`^[0-9]+-$rx\$\$\`)
+      - traefik.http.routers.vscode-mobile-ports.entrypoints=$entry
+      - traefik.http.routers.vscode-mobile-ports.tls.certresolver=$resolver
+      - traefik.http.routers.vscode-mobile-ports.tls.domains[0].main=*.$parent
+      - traefik.http.routers.vscode-mobile-ports.middlewares=$mw
+      - traefik.http.routers.vscode-mobile-ports.service=vscode-mobile
+"
+  fi
+  local generated=0 hash=""
+  if [ -n "$auth" ]; then :
+  elif [ -z "$pass" ]; then pass="$(head -c 18 /dev/urandom | base64 | tr -d '/+=' | head -c 20)"; generated=1; fi
+  if [ -z "$auth" ]; then
+    if command -v htpasswd >/dev/null; then hash="$(htpasswd -nbB "$user" "$pass")"
+    else hash="$user:$(openssl passwd -apr1 "$pass")"; fi
+  fi
+  local mw_block="" mw_label=""
+  if [ -z "$auth" ]; then
+    mw_block="  middlewares:
+    vscode-mobile-auth:
+      basicAuth:
+        users:
+          - \"$hash\"
+"
+    mw_label="      - traefik.http.middlewares.vscode-mobile-auth.basicauth.users=${hash//\$/\$\$}
+"
+  fi
+  local cname; cname="$(hostname)"
+  [ -n "$upstream" ] || upstream="http://${cname}:${PORT}"
+  local dir="$DATA/traefik"; mkdir -p "$dir"; chmod 700 "$dir"
+
+  cat > "$dir/dynamic.yml" <<EOF
+# Traefik file-provider config for VS Code Mobile (generated by: vscode-mobile traefik)
+http:
+  routers:
+    vscode-mobile:
+      rule: "Host(\`$domain\`)"
+      entryPoints: ["$entry"]
+      tls:
+        certResolver: "$resolver"
+      middlewares: ["$mw"]
+      service: vscode-mobile
+${ports_router}${mw_block}  services:
+    vscode-mobile:
+      loadBalancer:
+        servers:
+          - url: "$upstream"
+EOF
+  cat > "$dir/labels.yml" <<EOF
+# Paste into the fat container's service in the HOST docker-compose.yml
+# (generated by: vscode-mobile traefik). \$ is doubled for compose.
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.vscode-mobile.rule=Host(\`$domain\`)
+      - traefik.http.routers.vscode-mobile.entrypoints=$entry
+      - traefik.http.routers.vscode-mobile.tls.certresolver=$resolver
+      - traefik.http.routers.vscode-mobile.middlewares=$mw
+      - traefik.http.routers.vscode-mobile.service=vscode-mobile
+      - traefik.http.services.vscode-mobile.loadbalancer.server.port=$PORT
+${mw_label}${ports_labels%$'\n'}
+EOF
+  chmod 600 "$dir"/*.yml
+
+  if [ "$apply" = 1 ]; then
+    cmd_config VSCODE_MOBILE_HOST 0.0.0.0 >/dev/null
+    cmd_config VSCODE_MOBILE_PUBLIC_URL "https://$domain" >/dev/null
+    if [ "$ports" = 1 ]; then cmd_config VSCODE_MOBILE_PROXY_DOMAIN "{{port}}-$domain" >/dev/null; fi
+  fi
+
+  echo
+  info "Traefik config written to $dir"
+  local hp=""; hp="$(host_path "$dir/dynamic.yml")" || hp=""
+  echo
+  if [ -n "$auth" ]; then echo "${B}Login${N}:  your existing middleware ${B}$auth${N} (on the editor and on every port subdomain)"
+  else echo "${B}Login${N}:  $user / $pass $([ $generated = 1 ] && echo "${Y}(generated — save it now)${N}")"; fi
+  echo
+  echo "${B}Option 1 — Traefik file provider${N} (no container restart needed)"
+  echo "  Point Traefik at this file (or copy it into its dynamic config folder):"
+  if [ -n "$hp" ]; then echo "    on the host: ${B}$hp${N}"; fi
+  echo "    in here:     $dir/dynamic.yml"
+  echo "  It forwards to ${B}$upstream${N}. Traefik must be able to reach that"
+  echo "  (same Docker network as this container; change with --upstream)."
+  echo
+  echo "${B}Option 2 — Docker labels${N} on this container's service (host compose):"
+  sed 's/^/  /' "$dir/labels.yml" | grep -v '^  #'
+  echo "  …then recreate the container on the host: docker compose up -d"
+  echo
+  if [ "$apply" = 1 ]; then
+    info "VS Code Mobile set to listen on 0.0.0.0 (so Traefik can reach it) with public URL https://$domain"
+    warn "Port $PORT is now reachable by other containers on the same network — don't publish it with 'ports:'; let only Traefik (with the login) reach it."
+    pid >/dev/null && { cmd_stop >/dev/null; cmd_start; } || echo "  Start it: vscode-mobile start"
+  fi
+  if [ "$ports" = 1 ]; then
+    info "Port subdomains: https://3000-$domain shows the app on port 3000 (needs a certificate for *.$parent)"
+  fi
+  echo "  Undo: vscode-mobile config host 127.0.0.1 && vscode-mobile config public_url '' && vscode-mobile config proxy_domain '' && vscode-mobile restart"
+}
+
+cmd_doctor() {
+  local ok=1 node
+  if node="$(find_node 2>/dev/null)" && [ -x "$APP/vendor/openvscode-server/bin/openvscode-server" ]; then
+    info "VS Code server $(cat "$APP/vendor/openvscode-server/.vscode-mobile-version" 2>/dev/null), bundled Node $("$node" -v)"
+  else warn "VS Code server missing → vscode-mobile update-vscode"; ok=0; fi
+  for d in "$APP" "$DATA"; do
+    local t; t="$(findmnt -no TARGET -T "$d" 2>/dev/null || echo /)"
+    if [ "$t" = "/" ]; then warn "$d is NOT on a mounted volume — lost when the container is rebuilt"; ok=0
+    else info "$d is on mounted volume $t"; fi
+  done
+  if p="$(pid)"; then info "running (pid $p)"; else warn "not running"; fi
+  local t; t="$(proxy_template)"; [ -n "$t" ] && info "code-server port proxy: ${t//\{\{port\}\}/$PORT}"
+  [ "$ok" = 1 ] && info "all good" || true
+}
+
+# Same code as the UI's menu → Uninstall… (server.js --uninstall).
+cmd_uninstall() {
+  local purge=""
+  [ "${1:-}" = "--purge" ] && purge="--purge"
+  if [ -z "$purge" ] && [ -t 0 ]; then
+    read -rp "Also delete your settings, extensions and logs in $DATA? [y/N] " a || a=""
+    [[ "$a" =~ ^[Yy] ]] && purge="--purge"
+  fi
+  local node; node="$(find_node)"
+  cmd_stop >/dev/null || true
+  "$node" "$APP/server.js" --uninstall $purge
+}
+
+# Same code as the UI's import dialog (server.js --import). No name: list
+# what was found. Then reload the VS Code Mobile tab.
+cmd_import() {
+  local node; node="$(find_node)"
+  VSCODE_MOBILE_DATA_DIR="$DATA" "$node" "$APP/server.js" --import "$@"
+}
+
+cmd_help() {
+  cat <<EOF
+${B}vscode-mobile${N} — mobile-first VS Code on port $PORT
+
+  vscode-mobile start          start in the background (survives closing the terminal)
+  vscode-mobile stop | restart
+  vscode-mobile status         state, URLs, paths
+  vscode-mobile logs [-f]      show / follow the log
+  vscode-mobile run            run in the foreground (for entrypoints / supervisors)
+  vscode-mobile config [K V]   show or set settings: host, folder, public_url, proxy_domain,
+                            auto_update (1 = update VS Code on every start), vscode_version
+  vscode-mobile traefik <domain> [--ports] [--auth MIDDLEWARE | --user U --password P] [--upstream URL]
+                            generate Traefik config (HTTPS + login) and listen for it
+  vscode-mobile autostart      how to start it with the container
+  vscode-mobile update         update VS Code Mobile from where it was installed
+  vscode-mobile update-vscode  update the bundled VS Code
+  vscode-mobile doctor         check VS Code, persistent volumes
+  vscode-mobile import [name|folder] [--only settings,keybindings,snippets,extensions]
+                            bring settings & extensions over from code-server,
+                            VS Code, Cursor, … (no name: list what was found)
+
+Uninstall: open VS Code Mobile's menu (☰) → Uninstall…  (or: vscode-mobile uninstall [--purge])
+EOF
+}
+
+c="${1:-help}"; shift || true
+case "$c" in
+  start) cmd_start ;; stop) cmd_stop ;; restart) cmd_stop; cmd_start ;; status) cmd_status ;;
+  logs|log) cmd_logs "$@" ;; run) cmd_run "$@" ;; config) cmd_config "$@" ;; traefik) cmd_traefik "$@" ;;
+  autostart) cmd_autostart ;; update) cmd_update ;; update-vscode) cmd_update_vscode ;;
+  doctor) cmd_doctor ;; import) cmd_import "$@" ;; uninstall) cmd_uninstall "$@" ;; help|-h|--help) cmd_help ;;
+  version|-v|--version) echo "vscode-mobile $(cd "$APP" && grep -o '"version": *"[^"]*"' package.json | cut -d'"' -f4), VS Code $(cat "$APP/vendor/openvscode-server/.vscode-mobile-version" 2>/dev/null)" ;;
+  *) cmd_help; exit 1 ;;
+esac

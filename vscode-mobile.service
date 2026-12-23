@@ -1,0 +1,16 @@
+# systemd unit for VS Code Mobile (only for hosts that use systemd).
+#   sudo cp vscode-mobile.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now vscode-mobile
+[Unit]
+Description=VS Code Mobile - mobile-first VS Code (port 41739)
+After=network.target
+
+[Service]
+User=YOUR_USER
+# Replace YOUR_USER (twice) with the user who ran ./install.sh.
+# `run` uses the Node bundled with VS Code.
+ExecStart=/home/YOUR_USER/.local/bin/vscode-mobile run
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
