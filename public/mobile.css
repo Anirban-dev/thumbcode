@@ -148,7 +148,7 @@ html.tc-touch, html.tc-touch body {
   background: #d33; transform: rotate(-35deg); border-radius: 1px;
 }
 #tc-kbfab.dragging { opacity: .7; transform: scale(1.15); transition: none; }
-#tc-kbfab.open { background: var(--pk-accent); color: var(--pk-accent-fg); border-color: transparent; }
+#tc-kbfab.open, #tc-kbfab.locked-open { background: var(--pk-accent); color: var(--pk-accent-fg); border-color: transparent; }
 
 /* ---------------- quick actions sheet ---------------- */
 

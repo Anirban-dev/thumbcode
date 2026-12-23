@@ -35,6 +35,16 @@ const importer = require('./scripts/import-data');
 // `npm start` -> 41739 (a port nothing else uses), `npm run dev` -> 3000.
 // Dev mode has its own data folder so both can run side by side.
 const DEV = process.argv.includes('--dev') || process.env.THUMBCODE_DEV === '1';
+// Started from a terminal inside another Thumbcode (it sets
+// THUMBCODE_INTERNAL_URL for its terminals)? Then the THUMBCODE_* settings
+// here are that instance's, inherited: its data folder, its address. A dev
+// copy must not use them, or two VS Code servers share one data folder and
+// both break ("WebSocket close with status code 1006").
+const INHERITED = !!process.env.THUMBCODE_INTERNAL_URL;
+if (INHERITED && DEV) {
+  for (const k of ['THUMBCODE_DATA_DIR', 'THUMBCODE_HOST', 'THUMBCODE_PORT', 'THUMBCODE_PUBLIC_URL', 'THUMBCODE_PROXY_DOMAIN', 'THUMBCODE_UPDATE_VIA']) delete process.env[k];
+}
+delete process.env.THUMBCODE_INTERNAL_URL; // set again below for our own VS Code
 const START_PORT = 41739;
 const DEV_PORT = 3000;
 const PORT = Number(process.env.THUMBCODE_PORT) || (DEV ? DEV_PORT : START_PORT);
@@ -856,7 +866,31 @@ server.on('clientError', (err, socket) => {
 
 /* ------------------------------------------------------------------ */
 
+// One Thumbcode per data folder: a second VS Code server on the same
+// folder and connection token breaks the first one's connections.
+const LOCK_FILE = path.join(DATA_DIR, 'thumbcode.lock');
+function takeDataLock() {
+  try {
+    const other = JSON.parse(fs.readFileSync(LOCK_FILE, 'utf8'));
+    if (other.pid && other.pid !== process.pid) {
+      let alive = false;
+      try { process.kill(other.pid, 0); alive = true; } catch (e) { alive = e.code === 'EPERM'; }
+      if (alive && /server\.js/.test((() => { try { return fs.readFileSync(`/proc/${other.pid}/cmdline`, 'utf8'); } catch { return 'server.js'; } })())) {
+        console.error(`Thumbcode: the data folder ${DATA_DIR} is in use by another Thumbcode (pid ${other.pid}, port ${other.port}).` +
+          (DEV ? '' : ' Stop that one, or give this one its own folder with THUMBCODE_DATA_DIR.'));
+        process.exit(1);
+      }
+    }
+  } catch { /* no lock, or unreadable: take it */ }
+  fs.writeFileSync(LOCK_FILE, JSON.stringify({ pid: process.pid, port: PORT }));
+  const release = () => { try { if (JSON.parse(fs.readFileSync(LOCK_FILE, 'utf8')).pid === process.pid) fs.unlinkSync(LOCK_FILE); } catch { /* ignore */ } };
+  process.on('exit', release);
+}
+
 async function main() {
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  takeDataLock();
+  if (INHERITED && DEV) log('started inside another Thumbcode: its THUMBCODE_* settings are ignored for this dev copy');
   if (HOST !== '127.0.0.1' && HOST !== 'localhost' && HOST !== '::1') {
     log(`NOTE: listening on ${HOST}. Thumbcode has no login: make sure only an authenticating proxy can reach port ${PORT}.`);
   }

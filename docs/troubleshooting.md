@@ -9,6 +9,16 @@ pgrep -af "server.js"          # or: ss -ltnp | grep 41739
 kill <pid>                     # stops VS Code and its terminals too
 ```
 
+### "The workbench failed to connect to the server (Error: WebSocket close with status code 1006)"
+
+The page lost its connection to the VS Code server: the server restarted (container restart, update, `rs` in `npm run dev`), or a second Thumbcode was started on the **same data folder**. Two VS Code servers sharing one folder and connection token break each other's connections.
+
+The usual way that happened: running `npm run dev` (or `npm start`) **in a terminal inside Thumbcode**. Those terminals inherit Thumbcode's own `THUMBCODE_*` settings, including its data folder. Now:
+- a dev copy started there ignores the inherited settings and uses its own folder (`~/.local/share/thumbcode-dev`, port 3000, `127.0.0.1`)
+- any Thumbcode refuses to start on a data folder another running Thumbcode uses (`thumbcode.lock` in the folder), with a message saying which one
+
+Reload the page after a restart; open files and unsaved changes come back.
+
 ### `VS Code server not installed. Run: ./install.sh (or: npm run setup)`
 
 `vendor/` is missing (it isn't committed to git). Installed copy: `thumbcode update-vscode`. Source checkout: `npm run setup`.

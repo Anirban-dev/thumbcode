@@ -27,9 +27,9 @@
     // Webviews are served by Thumbcode itself; VS Code needs that endpoint as an
     // absolute URL (it derives the expected message origin from it).
     if (conf.webviewEndpoint && conf.webviewEndpoint.startsWith('/')) {
-      // /__webview-2/ is a fresh, uncached URL for the patched webview page
+      // /__webview-3/ is a fresh, uncached URL for the patched webview page
       // (VS Code caches the original for a year). See WEBVIEW_ALIAS in server.js.
-      conf.webviewEndpoint = location.origin + '/__webview-2' + conf.webviewEndpoint;
+      conf.webviewEndpoint = location.origin + '/__webview-3' + conf.webviewEndpoint;
     }
     if (conf.webviewEndpoint && conf.webviewEndpoint.startsWith(location.origin)) WEBVIEW_PRE = conf.webviewEndpoint.replace(/\/?$/, '/');
     if (PHONE_AT_LOAD) {
@@ -465,8 +465,9 @@
       pick('.xterm-helper-textarea') ||                                   // a terminal
       pick(`${EDIT}, .monaco-workbench input:not([type=checkbox]):not([type=radio]), .monaco-workbench textarea`) || // chat, search, …
       keyboardCatcher(); // nothing to type into on screen: the keyboard still opens; tap a field to type there
-    // Already focused but the keyboard was swiped away: re-focus to bring it back.
-    if (document.activeElement === t) t.blur();
+    // Already focused but the keyboard was swiped away: re-focus to bring it
+    // back. Not while it's open: blur + focus would close and reopen it.
+    if (document.activeElement === t) { if (keyboardOpen()) return; t.blur(); }
     t.focus({ preventScroll: true });
   }
 
@@ -533,10 +534,83 @@
     document.addEventListener('focusin', (e) => { if (cfg.kbLock === 'closed' && !inOwnUi(e.target)) noKeyboard(e.target); }, true);
     // Locked open: browsers only open the keyboard during a tap, so re-open it
     // right after each tap that left it closed.
+    // Wait until VS Code has settled where focus goes (a tap that opens the
+    // Command Palette, Find or a chat box focuses its own field a moment
+    // later): acting right away would focus something else first, and the
+    // keyboard would close and reopen (flicker). Only if nothing typeable has
+    // focus by then (also inside webviews) is the keyboard brought back.
+    let reopenTimer = 0;
     document.addEventListener('click', (e) => {
       if (cfg.kbLock !== 'open' || inOwnUi(e.target)) return;
-      setTimeout(() => { if (!isEditable(document.activeElement) || !kbOpen) showKeyboard(); }, 0);
+      clearTimeout(reopenTimer);
+      reopenTimer = setTimeout(() => {
+        if (cfg.kbLock !== 'open' || isEditable(deepActive())) return;
+        showKeyboard();
+      }, 350);
     });
+    // Locked open, fully stable: tapping navigation (Files drawer, side
+    // bar, tabs, title bar, status bar) moves focus off the text field, and
+    // the phone hides its keyboard until the lock brings it back (flicker).
+    // So focus goes straight back to the field you were typing in, in the
+    // same moment, before the phone reacts; the tap itself still works.
+    // Menus, dialogs, pickers, other text boxes and webviews are left alone.
+    const origFocus = HTMLElement.prototype.focus;
+    const NAV = '.part.sidebar, .part.auxiliarybar, .part.activitybar, .part.titlebar, .part.statusbar, .part.banner, .part.editor .title, .part.panel > .composite.title';
+    const KEEP_FOCUS_OUT = '.monaco-menu-container, .context-view, .quick-input-widget, .monaco-dialog-box, .notifications-toasts, .notifications-center, .monaco-hover, .find-widget, .rename-box, .webview, iframe';
+    // Switching tabs or files swaps the editor's hidden text box, so focus
+    // can sit on the page for a moment: that still counts as "typing".
+    let typedAt = 0;
+    document.addEventListener('focusout', (e) => { if (isEditable(e.target) && !inOwnUi(e.target)) typedAt = Date.now(); }, true);
+    const typing = () => { const a = document.activeElement; return (isEditable(a) && (!inOwnUi(a) || a === catcher)) || ((!a || a === document.body) && Date.now() - typedAt < 700); };
+    // The field to keep typing in: the last one, or the active editor's.
+    const shown = (e) => e && e.isConnected && e.getClientRects().length > 0;
+    function refocusTyping() {
+      const a = document.activeElement;
+      if (isEditable(a) && a !== catcher) return;
+      const t = (shown(lastEditable) && lastEditable) ||
+        [...document.querySelectorAll('.part.editor .editor-group-container.active .monaco-editor :is(.native-edit-context, textarea.inputarea)')].find(shown);
+      if (t) origFocus.call(t, { preventScroll: true });
+    }
+    // Should focus stay in the text field instead of moving to el?
+    const hold = (el) => {
+      if (cfg.kbLock !== 'open' || !el || !el.closest || isEditable(el) || inOwnUi(el) || el.tagName === 'IFRAME') return false;
+      if (!el.closest(NAV) || el.closest(KEEP_FOCUS_OUT)) return false;
+      return el !== document.activeElement && typing();
+    };
+    // 1. VS Code moving focus itself (a tapped list row, tab, view): skipped.
+    HTMLElement.prototype.focus = function (opts) {
+      if (hold(this)) {
+        if (!isEditable(document.activeElement)) { refocusTyping(); setTimeout(refocusTyping, 0); requestAnimationFrame(refocusTyping); }
+        return undefined;
+      }
+      return origFocus.call(this, opts);
+    };
+    // 2. The browser focusing what was tapped or clicked: prevented. The tap
+    //    or click itself still happens.
+    document.addEventListener('mousedown', (e) => { if (hold(e.target)) e.preventDefault(); }, true);
+    // 3. Focus dropping into nothing (VS Code reloading the editor when a
+    //    file opens, a text box going away): caught the same instant by our
+    //    invisible stand-in field, which keeps the keyboard up, and handed to
+    //    the editor once it's back.
+    document.addEventListener('focusout', (e) => {
+      if (cfg.kbLock !== 'open' || !isEditable(e.target) || e.target === catcher) return;
+      const to = e.relatedTarget;
+      if (to && (isEditable(to) || to.tagName === 'IFRAME' || (to.closest && to.closest(KEEP_FOCUS_OUT)))) return;
+      queueMicrotask(() => {
+        const a = document.activeElement;
+        if (a && a !== document.body) return;
+        origFocus.call(keyboardCatcher(), { preventScroll: true });
+        for (const ms of [120, 300, 700]) setTimeout(() => { if (document.activeElement === catcher) refocusTyping(); }, ms);
+      });
+    }, true);
+    // 4. Anything else that got through: focus goes straight back.
+    document.addEventListener('focusin', (e) => {
+      if (cfg.kbLock !== 'open') return;
+      const t = e.target;
+      if (!t || !t.closest || isEditable(t) || inOwnUi(t) || t.tagName === 'IFRAME') return;
+      if (!t.closest(NAV) || t.closest(KEEP_FOCUS_OUT)) return;
+      refocusTyping();
+    }, true);
     if (cfg.kbLock) setKbLock(cfg.kbLock);
     // Webviews (Claude Code's chat box, other extension panels) are pages of
     // their own inside frames, which the listeners above don't see. They're

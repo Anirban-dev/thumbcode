@@ -64,7 +64,7 @@ The small round **⌨ button is always on screen** (bottom center by default):
 - The lock also covers text boxes inside extension panels, such as Claude Code's chat box.
 - **Double-tap it to lock the keyboard** the way it is right now. A single tap waits a moment (300 ms) to see whether a second tap follows, so a double-tap never opens or closes the keyboard first:
   - *locked closed* (keyboard struck out, blue ring, padlock): tapping into files, the terminal or text boxes won't bring the keyboard up. You keep the cursor, and a hardware keyboard still types.
-  - *locked open* (blue ring, padlock): the keyboard comes back after every tap elsewhere.
+  - *locked open* (blue, padlock): the keyboard stays up. Opening the Files drawer, tapping files, tabs or the status bar keeps you typing where you were, so the keyboard never drops. Tapping into another text box (Find, the Command Palette, a chat box) moves the typing there without closing it. Menus and dialogs still work as usual.
   - A single tap unlocks it and opens or closes the keyboard. The lock is remembered after a reload.
 
 While the keyboard is closed, the round **☰** button opens the quick-actions menu. **Drag it** anywhere, with a finger or a mouse; the spot is remembered on that device. While the keyboard is open, that menu is the ☰ key on the bar.
