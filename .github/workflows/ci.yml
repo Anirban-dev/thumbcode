@@ -113,7 +113,7 @@ jobs:
             -v "$PWD/ws":/workspace vscode-mobile-test:${{ matrix.target }}
           for i in $(seq 1 60); do curl -fsS http://127.0.0.1:41739/__vscode-mobile/health && break; sleep 2; done
           curl -fsS http://127.0.0.1:41739/__vscode-mobile/health
-          curl -fsS http://127.0.0.1:41739/ | grep -q mobile.js
+          curl -fsSL -H 'accept: text/html' http://127.0.0.1:41739/ | grep -q mobile.js
           docker exec pc sh -c 'id node; ls -ln /workspace'
           [ "$(docker exec -u node pc stat -c %u /workspace/hello.txt)" = "$(id -u)" ]
           docker exec -u node pc touch /workspace/written-by-container
