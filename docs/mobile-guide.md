@@ -53,7 +53,7 @@ A `.md` file has a **Preview** button (the preview icon) at the right of its tab
 
 ## The key bar
 
-On a touch device, a two-row key bar appears **while the phone keyboard is open**. It sits right on top of the keyboard, and VS Code shrinks so the cursor is never hidden. When the keyboard closes, the bar goes away and the full screen is yours again.
+On a touch device, a slim one-row key bar appears **while the phone keyboard is open**. It sits right on top of the keyboard, and VS Code shrinks so the cursor is never hidden. When the keyboard closes, the bar goes away and the full screen is yours again.
 
 The small round **⌨ button is always on screen** (bottom center by default):
 - When the keyboard is closed, it brings up the keyboard **on any screen**, and the key bar comes with it. It types into the field you were last in, otherwise an open file, a terminal, or another text box on screen (Chat, Search, …). If there's nothing to type into, the keyboard still opens; tap a field and it stays up. It also works when you swiped the keyboard away but the cursor is still there.
@@ -67,32 +67,29 @@ The small round **⌨ button is always on screen** (bottom center by default):
   - *locked open* (blue ring, padlock): the keyboard comes back after every tap elsewhere.
   - A single tap unlocks it and opens or closes the keyboard. The lock is remembered after a reload.
 
-While the keyboard is closed, the round **☰** button below it opens the quick-actions menu. While the keyboard is open, that menu is the ☰ key on the bar.
+While the keyboard is closed, the round **☰** button opens the quick-actions menu. **Drag it** anywhere, with a finger or a mouse; the spot is remembered on that device. While the keyboard is open, that menu is the ☰ key on the bar.
 
 The bar never shows while the keyboard is closed.
 
 ```
-┌──────────────────────────────────────────────────────────┬───────────────┐
-│ Esc ⇥ Ctrl Alt ⇧ ↶ ↷ Copy Paste Find ⌘P ☰  →scrolls     │ PgUp  ↑  PgDn │
-│ ⌨ ✥ { } ( ) [ ] ; = " ' < > / \ | & ! : , . _ - + …     │  ←    ↓   →   │
-└──────────────────────────────────────────────────────────┴───────────────┘
+┌───────────────────────────────────────────────┐
+│ Esc  ⇥  Ctrl  Alt  ⇧  ←  ↓  ↑  →  ☰           │
+└───────────────────────────────────────────────┘
 ```
 
-- **Swipe a row sideways** to reach more keys.
-- **Hold** arrows, Backspace, Enter or symbol keys to repeat them.
-- The arrow block on the right never scrolls away.
+It holds only keys a phone keyboard like Gboard doesn't have, in one row that fits the screen: nothing to scroll. Symbols, Backspace and Enter come from the phone keyboard itself.
+
+- **Hold** an arrow or ⇥ to repeat it.
+- **Ctrl, Alt, ⇧** combine with the phone keyboard's keys and with the arrows (⇧ + arrows selects).
 
 | Key | Does |
 |---|---|
 | Esc, ⇥ | Escape, Tab. Tab accepts suggestions and indents. |
 | Ctrl Alt ⇧ (⌘ on iPad) | Sticky modifiers, see below |
-| ↶ ↷ | Undo, redo |
-| Copy / Paste | Clipboard (paste needs HTTPS and clipboard permission) |
-| Find | Find in file |
-| ⌘P | Command palette |
+| ← ↓ ↑ → | Arrow keys |
 | ☰ | Quick-actions menu |
-| ⌨ | Show or hide the phone keyboard without losing your place |
-| ✥ | Trackpad, see below |
+
+Want other keys (undo, paste, the ✥ trackpad, symbols, PgUp, F-keys…)? Add them in ☰ → Mobile Settings → Key rows; see [Key tokens](#key-tokens). Keys share the row's width, so a row with fewer keys gets wider keys; use a second line for a second row. Key height is set there too (default 32 px). Turning on *Arrow-key cluster* adds the old PgUp/arrows block on the right.
 
 ## Sticky modifiers
 

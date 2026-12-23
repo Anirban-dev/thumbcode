@@ -89,12 +89,10 @@
 
   const DEFAULTS = {
     barMode: 'keyboard', // keyboard (only while the phone keyboard is open) | touch | always | off
-    rows: [
-      (IS_MAC ? 'esc tab ctrl cmd alt shift' : 'esc tab ctrl alt shift') + ' undo redo copy paste find palette menu',
-      'kbd pad { } ( ) [ ] ; = " \' < > / \\ | & ! : , . _ - + * # $ % ` ~ ^ @ ? bksp enter',
-    ],
-    arrows: true,
-    keyHeight: 40,
+    // One row, no scrolling: only keys a phone keyboard (Gboard) doesn't have.
+    rows: [(IS_MAC ? 'esc tab ctrl cmd alt shift' : 'esc tab ctrl alt shift') + ' left down up right menu'],
+    arrows: false, // the separate 2-row arrow cluster (arrows are in the row now)
+    keyHeight: 32,
     haptics: true,
     editorZoom: true, // pinch / Ctrl + wheel on the editor zooms its text
     gestures: true,
@@ -111,6 +109,18 @@
     // v4: the bar no longer shows without the keyboard (the usual reason to
     // switch it off), so switch it back on once.
     if (!saved.v4) { if (IS_TOUCH && saved.barMode === 'off') saved.barMode = 'keyboard'; saved.v4 = true; }
+    // v5: a smaller one-row bar. Untouched old defaults move to the new ones;
+    // rows you edited yourself stay.
+    if (!saved.v5) {
+      const OLD = [
+        ['esc tab ctrl alt shift undo redo copy paste find palette menu', 'esc tab ctrl cmd alt shift undo redo copy paste find palette menu'],
+        'kbd pad { } ( ) [ ] ; = " \' < > / \\ | & ! : , . _ - + * # $ % ` ~ ^ @ ? bksp enter',
+      ];
+      const r = saved.rows;
+      if (!r || (r.length === 2 && OLD[0].includes(r[0]) && r[1] === OLD[1])) { delete saved.rows; delete saved.arrows; }
+      if (saved.keyHeight === 40) delete saved.keyHeight;
+      saved.v5 = true;
+    }
     return Object.assign({}, DEFAULTS, saved);
   }
   function save() { localStorage.setItem(STORE_KEY, JSON.stringify(cfg)); }
@@ -782,18 +792,29 @@
 
   let kbFab = null;
   function buildFab() {
-    fab = keepFocus(h('div', { id: 'tc-fab', class: 'tc-ui', role: 'button', title: 'Thumbcode menu', onclick: () => openMenu() }, '☰'));
+    fab = keepFocus(h('div', { id: 'tc-fab', class: 'tc-ui', role: 'button', title: 'Thumbcode menu (drag to move)',
+      onclick: () => { if (fabDragged) { fabDragged = false; return; } openMenu(); } }, '☰'));
     // Small button that brings up the phone keyboard (and with it the key bar).
     kbFab = keepFocus(h('div', { id: 'tc-kbfab', class: 'tc-ui', role: 'button', title: 'Show keyboard',
       onclick: () => { if (kbDragged) { kbDragged = false; return; } buzz(); kbButtonTap(); setTimeout(update, 400); } }, '⌨'));
-    makeDraggable(kbFab);
+    makeDraggable(kbFab, (r, w) => {
+      kbDragged = true; setTimeout(() => { kbDragged = false; }, 400);
+      // y = distance from the screen bottom, independent of the keyboard
+      cfg.kbPos = { x: r.left / Math.max(1, w - kbFab.offsetWidth), y: Math.max(0, fullHeight() - r.bottom), v: 2 };
+    });
+    // The ☰ button can be dragged too, with a finger or a mouse.
+    makeDraggable(fab, (r, w) => {
+      fabDragged = true; setTimeout(() => { fabDragged = false; }, 400);
+      cfg.fabPos = { x: r.left / Math.max(1, w - fab.offsetWidth), y: Math.max(0, fullHeight() - r.bottom) };
+    });
+    fab.style.touchAction = 'none';
     document.body.append(kbFab, fab);
   }
 
   // Drag the ⌨ button anywhere; its spot is remembered (per device).
-  let kbDragged = false;
+  let kbDragged = false, fabDragged = false;
   let kbBase = 0; // px from the screen bottom where the free area starts (above keyboard + key bar)
-  function makeDraggable(el) {
+  function makeDraggable(el, onDrop) {
     let st = null;
     el.addEventListener('pointerdown', (e) => {
       const r = el.getBoundingClientRect();
@@ -815,12 +836,8 @@
     const end = () => {
       if (!st) return;
       if (st.moved) {
-        kbDragged = true; setTimeout(() => { kbDragged = false; }, 400);
         el.classList.remove('dragging');
-        const r = el.getBoundingClientRect();
-        const w = document.documentElement.clientWidth;
-        // y = distance from the screen bottom, independent of the keyboard
-        cfg.kbPos = { x: r.left / Math.max(1, w - el.offsetWidth), y: Math.max(0, fullHeight() - r.bottom), v: 2 };
+        onDrop(el.getBoundingClientRect(), document.documentElement.clientWidth);
         save();
       }
       st = null;
@@ -843,6 +860,20 @@
     if (!kbOpen || !fullH) fullH = realInnerHeight();
     return fullH;
   }
+  // ☰ button: where you dragged it (kept on screen), else the CSS default
+  // corner. Like the ⌨ button, it moves up when the keyboard would cover it.
+  function placeFab() {
+    if (!fab || fab.classList.contains('dragging') || !cfg.fabPos) return;
+    const size = fab.offsetWidth || 44;
+    const w = document.documentElement.clientWidth;
+    const statusH = document.querySelector('.monaco-workbench .part.statusbar')?.offsetHeight || 0;
+    const lowestTop = realInnerHeight() - (kbBase || 0) - statusH - 8 - size;
+    const top = Math.min(fullHeight() - cfg.fabPos.y - size, lowestTop);
+    fab.style.top = Math.max(4, top) + 'px';
+    fab.style.left = Math.min(Math.max(4, cfg.fabPos.x * (w - size)), w - size - 4) + 'px';
+    fab.style.right = fab.style.bottom = 'auto';
+  }
+
   function placeKbFab(show) {
     if (kbFab.classList.contains('dragging')) return;
     const statusH = document.querySelector('.monaco-workbench .part.statusbar')?.offsetHeight || 0;
@@ -912,6 +943,7 @@
     const sheet = document.getElementById('tc-sheet');
     if (sheet) sheet.style.transform = shift;
     kbBase = gap + (show ? bar.offsetHeight : 0);
+    placeFab();
     placeKbFab(show);
     const next = show ? bar.offsetHeight : 0;
     if (next !== reserved) { reserved = next; relayout(); }
@@ -1129,7 +1161,7 @@
     const mode = h('select', { class: 'pk-input' },
       [['keyboard', 'Only while the keyboard is open'], ['always', 'Always (for desktops with a touch screen)'], ['off', 'Hidden']]
         .map(([v, t]) => h('option', { value: v, selected: cfg.barMode === v }, t)));
-    const size = h('input', { type: 'range', min: 30, max: 60, value: cfg.keyHeight, class: 'pk-range' });
+    const size = h('input', { type: 'range', min: 26, max: 56, value: cfg.keyHeight, class: 'pk-range' });
     const check = (key, label) => {
       const box = h('input', { type: 'checkbox', checked: !!cfg[key] });
       return [h('label', { class: 'pk-check' }, box, ' ', label), box];
