@@ -20,8 +20,8 @@ jobs:
   bump:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
       - name: Newest openvscode-server
@@ -44,7 +44,7 @@ jobs:
           bash scripts/build-dist.sh x64
           bash scripts/smoke-test.sh dist/thumbcode-linux-x64.tar.gz
           rm -rf dist
-      - uses: peter-evans/create-pull-request@v7
+      - uses: peter-evans/create-pull-request@v8
         if: steps.v.outputs.bump == 'true'
         with:
           token: ${{ secrets.BUMP_TOKEN || secrets.GITHUB_TOKEN }}
