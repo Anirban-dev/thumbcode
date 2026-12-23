@@ -1,6 +1,6 @@
 # Thumbcode
 
-> Mobile-first full VS Code in the browser (openvscode-server + a mobile layer), for coding from a phone on your own server or dev container. Desktop VS Code on a PC, an optimized layout on phones.
+> Mobile-first full Thumbcode in the browser (openvscode-server + a mobile layer), for coding from a phone on your own server or dev container. A desktop editor on a PC, an optimized layout on phones.
 
 This file is for AI agents asked to install, set up or run Thumbcode for a user. Follow it step by step.
 
@@ -18,7 +18,7 @@ A. Installer (dev containers, VPS, any Linux). It needs no input, and running it
 
     curl -fsSL https://raw.githubusercontent.com/Anirban-dev/thumbcode/main/install.sh | bash
 
-   It downloads the release bundle for the CPU from GitHub Releases (Thumbcode + VS Code server + its Node, about 75 MB) and starts Thumbcode. Options, set before `bash`:
+   It downloads the release bundle for the CPU from GitHub Releases (Thumbcode + Thumbcode editor + its Node, about 75 MB) and starts Thumbcode. Options, set before `bash`:
    - THUMBCODE_VERSION=v1.2.0   install that release instead of the latest
    - THUMBCODE_NO_START=1       install without starting
    If no release can be downloaded it warns and installs from the source instead; that also works.
@@ -36,7 +36,7 @@ B. Docker (amd64, arm64). Images: ghcr.io/anirban-dev/thumbcode:latest (slim) or
 Then check that it works (installer; for Docker use `docker logs thumbcode` and the curl line):
 
     ~/.local/bin/thumbcode status     # "running", plus the URLs to open
-    ~/.local/bin/thumbcode doctor     # checks the VS Code server and whether ~/.local survives container rebuilds
+    ~/.local/bin/thumbcode doctor     # checks the Thumbcode editor and whether ~/.local survives container rebuilds
     curl -s http://127.0.0.1:41739/__thumbcode/health    # {"ok":true,...} once ready (takes a few seconds)
 
 If ~/.local/bin is not on PATH, use the full path or add it.
@@ -66,10 +66,10 @@ ASK THE USER FIRST before any of these:
 
     thumbcode start | stop | restart | status | logs -f
     thumbcode config                   # show settings; set one with: thumbcode config <key> <value>
-                                        # keys: host, folder, public_url, proxy_domain, auto_update, vscode_version
+                                        # keys: host, folder, public_url, proxy_domain, auto_update, editor_version
     thumbcode import                   # list editors found here (code-server, VS Code, Cursor…); import one with: thumbcode import <name>
-    thumbcode update                   # update Thumbcode to the newest release (also brings its tested VS Code)
-    thumbcode update-vscode            # update the bundled VS Code (restarts the editor: ask first if the user is working in it)
+    thumbcode update                   # update Thumbcode to the newest release (also brings its tested editor)
+    thumbcode update-editor            # update the bundled editor (restarts the editor: ask first if the user is working in it)
     thumbcode uninstall [--purge]      # --purge also deletes settings and extensions; project files are never touched
 
 ## Don't

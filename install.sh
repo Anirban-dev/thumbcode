@@ -1,22 +1,22 @@
 #!/usr/bin/env bash
-# Thumbcode installer — mobile-first VS Code.
+# Thumbcode installer — mobile-first Thumbcode.
 #
 #   From a checkout:   ./install.sh                 install or update
 #                      ./install.sh --no-start      install, don't start
 #
 #   Uninstall: in Thumbcode open the menu (☰) → Uninstall…  (or: thumbcode uninstall)
 #   Remote:            curl -fsSL https://raw.githubusercontent.com/Anirban-dev/thumbcode/main/install.sh | bash
-#                      Downloads the latest release bundle for this CPU (VS Code included).
+#                      Downloads the latest release bundle for this CPU (editor included).
 #                      A specific release: curl … | THUMBCODE_VERSION=v1.2.0 bash
 #
 # Installs everything under ~/.local, like opencode and other CLI tools, so it
 # survives rebuilds of a fat dev container where ~/.local is a mounted volume:
-#   ~/.local/lib/thumbcode      app + bundled VS Code server (openvscode-server)
+#   ~/.local/lib/thumbcode      app + bundled Thumbcode editor (openvscode-server)
 #   ~/.local/share/thumbcode    your settings, extensions, logs
 #   ~/.local/bin/thumbcode      the command
 #
 # Fully standalone: needs only bash, curl (or wget) and tar. No Node.js, npm or
-# build step; Thumbcode runs on the Node runtime bundled inside the VS Code server.
+# build step; Thumbcode runs on the Node runtime bundled inside the Thumbcode editor.
 #
 # Options (env vars):
 #   THUMBCODE_VERSION  release to install, e.g. v1.2.0 (default: the latest release)
@@ -53,13 +53,13 @@ warn() { echo "  ${Y}!${N} $*"; }
 die()  { echo "  ${R}✗${N} $*" >&2; exit 1; }
 fetch() { if command -v curl >/dev/null; then curl -fsSL "$1"; else wget -qO- "$1"; fi; }
 
-echo "${B}Thumbcode installer${N} ${D}— mobile-first VS Code${N}"
+echo "${B}Thumbcode installer${N} ${D}— mobile-first Thumbcode${N}"
 
 # ---------------------------------------------------------------- platform
 [ "$(uname -s)" = Linux ] || die "Linux only (openvscode-server has Linux builds only)"
 case "$(uname -m)" in
   x86_64|amd64) ARCH=x64 ;; aarch64|arm64) ARCH=arm64 ;; armv7*) ARCH=armhf ;;
-  *) die "unsupported CPU: $(uname -m) (VS Code server builds: x64, arm64, armhf)" ;;
+  *) die "unsupported CPU: $(uname -m) (Thumbcode editor builds: x64, arm64, armhf)" ;;
 esac
 command -v tar >/dev/null || die "tar is required"
 command -v curl >/dev/null || command -v wget >/dev/null || die "curl or wget is required"
@@ -86,12 +86,12 @@ fi
 
 STAGE="$APP.new"
 rm -rf "$STAGE"; mkdir -p "$STAGE"
-# on any failure: give the old install its VS Code back and drop the half-built copy
+# on any failure: give the old install its editor back and drop the half-built copy
 cleanup() { [ -d "$STAGE/vendor" ] && [ -d "$APP" ] && [ ! -d "$APP/vendor" ] && mv "$STAGE/vendor" "$APP/vendor"; rm -rf "$STAGE" "$STAGE.git" "$STAGE.tgz"; }
 trap 'cleanup; echo "  ${R}✗${N} install failed — nothing was changed" >&2' ERR
 # Top-level paths an installed copy has (scripts/build-dist.sh reads this line too).
-FILES="server.js package.json install.sh bin public settings scripts docs deploy Dockerfile .dockerignore thumbcode.service README.md LICENSE llms.txt vscode-extension"
-# The release bundle: everything, VS Code included, for this CPU.
+FILES="server.js package.json install.sh bin public settings scripts docs deploy Dockerfile .dockerignore thumbcode.service README.md LICENSE llms.txt thumbcode-extension"
+# The release bundle: everything, editor included, for this CPU.
 if [ "$SRC" = release ]; then
   if [ -n "${THUMBCODE_VERSION:-}" ]; then url="https://github.com/$THUMBCODE_GITHUB/releases/download/v${THUMBCODE_VERSION#v}/thumbcode-linux-$ARCH.tar.gz"
   else url="https://github.com/$THUMBCODE_GITHUB/releases/latest/download/thumbcode-linux-$ARCH.tar.gz"; fi
@@ -134,27 +134,27 @@ fi
 [ -f "$STAGE/server.js" ] || die "source does not look like Thumbcode (no server.js)"
 chmod +x "$STAGE/bin/thumbcode" "$STAGE/install.sh" "$STAGE/scripts/"*.sh 2>/dev/null || true
 
-# ---------------------------------------------------------------- VS Code server
-step "VS Code server (openvscode-server, with its own Node runtime)"
+# ---------------------------------------------------------------- Thumbcode editor
+step "Thumbcode editor (openvscode-server, with its own Node runtime)"
 ver_of() { sed 's/^v//' "$1/.thumbcode-version" 2>/dev/null || true; }
 newer() { [ -n "$1" ] && [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -1)" = "$1" ]; }
 if [ -d "$STAGE/vendor/openvscode-server" ]; then
-  # A bundle brings its VS Code; keep the installed one only if it's newer
-  # (updated from the UI since), so an update never downgrades VS Code.
+  # A bundle brings its editor; keep the installed one only if it's newer
+  # (updated from the UI since), so an update never downgrades the editor.
   have="$(ver_of "$APP/vendor/openvscode-server")" got="$(ver_of "$STAGE/vendor/openvscode-server")"
   if newer "$have" "$got"; then
-    rm -rf "$STAGE/vendor"; mv "$APP/vendor" "$STAGE/vendor"; info "keeping your newer VS Code $have"
-    cp -r "$STAGE/vscode-extension" "$STAGE/vendor/openvscode-server/extensions/thumbcode.new" 2>/dev/null \
+    rm -rf "$STAGE/vendor"; mv "$APP/vendor" "$STAGE/vendor"; info "keeping your newer editor $have"
+    cp -r "$STAGE/thumbcode-extension" "$STAGE/vendor/openvscode-server/extensions/thumbcode.new" 2>/dev/null \
       && rm -rf "$STAGE/vendor/openvscode-server/extensions/thumbcode" \
       && mv "$STAGE/vendor/openvscode-server/extensions/thumbcode.new" "$STAGE/vendor/openvscode-server/extensions/thumbcode" || true
-  else info "VS Code $got (from the bundle)"; fi
+  else info "editor $got (from the bundle)"; fi
 else
   if [ -d "$APP/vendor/openvscode-server" ]; then
     mv "$APP/vendor" "$STAGE/vendor"; info "keeping the installed copy"
   elif [ -d "$SRC/vendor/openvscode-server" ] && [ -d "$SRC" ]; then
     cp -a "$SRC/vendor" "$STAGE/vendor"; info "copied from $SRC/vendor"
   fi
-  bash "$STAGE/scripts/fetch-vscode.sh" "$STAGE/vendor/openvscode-server" | sed 's/^/  /'
+  bash "$STAGE/scripts/fetch-editor.sh" "$STAGE/vendor/openvscode-server" | sed 's/^/  /'
 fi
 
 # ---------------------------------------------------------------- swap in
@@ -173,7 +173,7 @@ info "command: $BIN/thumbcode"
 
 mkdir -p "$DATA"; chmod 700 "$DATA"
 # older versions kept data in ~/.thumbcode (not on a mounted volume)
-if [ -d "$HOME/.thumbcode" ] && [ ! -d "$DATA/vscode" ]; then
+if [ -d "$HOME/.thumbcode" ] && [ ! -d "$DATA/editor" ]; then
   cp -a "$HOME/.thumbcode/." "$DATA/"; rm -f "$DATA/thumbcode.pid"
   if pgrep -f "$HOME/.thumbcode/" >/dev/null 2>&1; then
     info "copied your settings & extensions from ~/.thumbcode"

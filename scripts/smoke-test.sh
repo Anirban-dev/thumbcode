@@ -38,7 +38,7 @@ ok() { echo "  ok: $*"; }
 echo "==> install $BUNDLE into $H"
 run THUMBCODE_SOURCE="$BUNDLE" THUMBCODE_NO_START=1 bash "$ROOT/install.sh" > "$T/install.log" 2>&1 || { cat "$T/install.log"; fail "install.sh"; }
 [ -x "$H/.local/bin/thumbcode" ] || fail "thumbcode command missing"
-[ -x "$H/.local/lib/thumbcode/vendor/openvscode-server/node" ] || fail "bundled VS Code missing"
+[ -x "$H/.local/lib/thumbcode/vendor/openvscode-server/node" ] || fail "bundled Thumbcode editor missing"
 [ -f "$H/.local/lib/thumbcode/vendor/openvscode-server/extensions/thumbcode/package.json" ] || fail "built-in extension missing"
 ok "installed"
 

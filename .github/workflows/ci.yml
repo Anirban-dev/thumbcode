@@ -29,7 +29,7 @@ jobs:
           node-version: 22
       - name: JavaScript syntax
         run: |
-          for f in server.js scripts/*.js public/*.js vscode-extension/*.js; do
+          for f in server.js scripts/*.js public/*.js thumbcode-extension/*.js; do
             node --check "$f" || exit 1
           done
       - name: Shell syntax
@@ -38,13 +38,13 @@ jobs:
           sh -n scripts/docker-entrypoint.sh
       - name: JSON files parse
         run: |
-          for f in package.json vscode-extension/package.json settings/*.json public/*.json; do
+          for f in package.json thumbcode-extension/package.json settings/*.json public/*.json; do
             [ -e "$f" ] || continue
             node -e "JSON.parse(require('fs').readFileSync(process.argv[1], 'utf8'))" "$f" || { echo "bad JSON: $f"; exit 1; }
           done
       - name: Versions
         run: |
-          grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$' VSCODE_VERSION || { echo "VSCODE_VERSION must look like v1.2.3"; exit 1; }
+          grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$' THUMBCODE_EDITOR_VERSION || { echo "THUMBCODE_EDITOR_VERSION must look like v1.2.3"; exit 1; }
           node -e "const v=require('./package.json').version; if(!/^\d+\.\d+\.\d+(-[\w.]+)?$/.test(v)) throw new Error('bad version '+v)"
       - name: Docs links
         run: python3 scripts/check-docs.py

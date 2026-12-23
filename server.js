@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 /*
- * Thumbcode — a standalone, mobile-first VS Code in the browser.
+ * Thumbcode — a standalone, mobile-first code editor in the browser (built on VS Code).
  *
  * One process, one port (41739 for `npm start`, 3000 for `npm run dev`):
- *   - starts and supervises its own VS Code server (openvscode-server, the
- *     open-source VS Code build by Gitpod; downloaded by scripts/fetch-vscode.sh)
+ *   - starts and supervises its own editor (openvscode-server, Gitpod's
+ *     open-source build; downloaded by scripts/fetch-editor.sh)
  *   - injects the mobile toolkit (extra-keys bar, sticky modifiers, trackpad,
- *     gestures, quick actions) into the VS Code page
+ *     gestures, quick actions) into the editor page
  *   - proxies dev servers: /proxy/<port>/ and /absproxy/<port>/
  *
  * Thumbcode has no login of its own. It listens on 127.0.0.1 by default, so
@@ -38,13 +38,13 @@ const DEV = process.argv.includes('--dev') || process.env.THUMBCODE_DEV === '1';
 // Started from a terminal inside another Thumbcode (it sets
 // THUMBCODE_INTERNAL_URL for its terminals)? Then the THUMBCODE_* settings
 // here are that instance's, inherited: its data folder, its address. A dev
-// copy must not use them, or two VS Code servers share one data folder and
+// copy must not use them, or two Thumbcode editors share one data folder and
 // both break ("WebSocket close with status code 1006").
 const INHERITED = !!process.env.THUMBCODE_INTERNAL_URL;
 if (INHERITED && DEV) {
   for (const k of ['THUMBCODE_DATA_DIR', 'THUMBCODE_HOST', 'THUMBCODE_PORT', 'THUMBCODE_PUBLIC_URL', 'THUMBCODE_PROXY_DOMAIN', 'THUMBCODE_UPDATE_VIA']) delete process.env[k];
 }
-delete process.env.THUMBCODE_INTERNAL_URL; // set again below for our own VS Code
+delete process.env.THUMBCODE_INTERNAL_URL; // set again below for our own Thumbcode
 const START_PORT = 41739;
 const DEV_PORT = 3000;
 const PORT = Number(process.env.THUMBCODE_PORT) || (DEV ? DEV_PORT : START_PORT);
@@ -64,15 +64,15 @@ const PROXY_DOMAINS = (process.env.THUMBCODE_PROXY_DOMAIN || '').split(',').map(
 const PROXY_DOMAIN_RES = PROXY_DOMAINS.map((d) => new RegExp('^' + d.split('{{port}}').map((part) => part
   .split('{{host}}').map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.+')).join('(\\d{1,5})') + '$', 'i'));
 
-const VSCODE_DIR = path.join(__dirname, 'vendor', 'openvscode-server');
-const VSCODE_BIN = path.join(VSCODE_DIR, 'bin', 'openvscode-server');
-const SERVER_DATA_DIR = path.join(DATA_DIR, 'vscode');
+const EDITOR_DIR = path.join(__dirname, 'vendor', 'openvscode-server');
+const EDITOR_BIN = path.join(EDITOR_DIR, 'bin', 'openvscode-server');
+const SERVER_DATA_DIR = path.join(DATA_DIR, 'editor');
 const EXTENSIONS_DIR = path.join(DATA_DIR, 'extensions');
 const STATE_FILE = path.join(DATA_DIR, 'state.json');
 const TOKEN_FILE = path.join(DATA_DIR, 'connection-token');
 
 const PUBLIC_DIR = path.join(__dirname, 'public');
-// VS Code defaults used only on phones (narrow screens); see public/mobile.js.
+// Thumbcode defaults used only on phones (narrow screens); see public/mobile.js.
 const PHONE_DEFAULTS_FILE = path.join(__dirname, 'settings', 'phone-defaults.json');
 const MARKER = '/__thumbcode/';
 
@@ -88,6 +88,11 @@ const MIME = {
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 
 fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
+// Older versions kept the editor's data in <data>/vscode; move it once.
+try {
+  const legacy = path.join(DATA_DIR, 'vscode');
+  if (!fs.existsSync(SERVER_DATA_DIR) && fs.existsSync(legacy)) fs.renameSync(legacy, SERVER_DATA_DIR);
+} catch { /* keep the old folder; the editor starts with fresh data */ }
 
 let state = (() => { try { return JSON.parse(fs.readFileSync(STATE_FILE, 'utf8')); } catch { return {}; } })();
 const saveState = () => {
@@ -95,10 +100,10 @@ const saveState = () => {
 };
 
 /* ------------------------------------------------------------------ */
-/* The VS Code server child process                                     */
+/* The Thumbcode editor child process                                     */
 /* ------------------------------------------------------------------ */
 
-// Secret shared only between Thumbcode and its VS Code server; the browser
+// Secret shared only between Thumbcode and its Thumbcode editor; the browser
 // never sees it. It stops other local processes from using the internal port.
 const token = (() => {
   try { const t = fs.readFileSync(TOKEN_FILE, 'utf8').trim(); if (t) return t; } catch { /* new */ }
@@ -107,8 +112,8 @@ const token = (() => {
   return t;
 })();
 
-let vscodePort = 0;
-let vscodeReady = false;
+let editorPort = 0;
+let editorReady = false;
 let child = null;
 let stopping = false;
 let restarts = 0;
@@ -138,12 +143,12 @@ function waitReady(port, timeoutMs = 60_000) {
 }
 
 // Thumbcode's own commands (Command Palette → "Thumbcode: Import…") come
-// from a tiny extension. It goes into the bundled VS Code's built-in
+// from a tiny extension. It goes into the bundled editor's built-in
 // extensions, refreshed on every start: it can't be uninstalled by accident,
-// isn't in the user's extension list, and survives `npm run update-vscode`.
+// isn't in the user's extension list, and survives `npm run update-editor`.
 function installBuiltinExtension() {
-  const src = path.join(__dirname, 'vscode-extension');
-  const dst = path.join(VSCODE_DIR, 'extensions', 'thumbcode');
+  const src = path.join(__dirname, 'thumbcode-extension');
+  const dst = path.join(EDITOR_DIR, 'extensions', 'thumbcode');
   try {
     if (!fs.existsSync(src) || !fs.existsSync(path.dirname(dst))) return;
     const same = (f) => { try { return fs.readFileSync(path.join(src, f)).equals(fs.readFileSync(path.join(dst, f))); } catch { return false; } };
@@ -153,19 +158,19 @@ function installBuiltinExtension() {
   } catch (e) { log('could not install the Thumbcode extension:', e.message); }
 }
 
-async function startVSCode() {
-  if (!fs.existsSync(VSCODE_BIN)) {
-    console.error('\nVS Code server not installed. Run:  ./install.sh  (or: npm run setup)\n');
+async function startEditor() {
+  if (!fs.existsSync(EDITOR_BIN)) {
+    console.error('\nThumbcode editor not installed. Run:  ./install.sh  (or: npm run setup)\n');
     process.exit(1);
   }
   installBuiltinExtension();
-  runningVersion = vscodeVersionOnDisk();
-  swVersionCache = null; // re-read from this VS Code
-  const patched = patchWebview(VSCODE_DIR);
+  runningVersion = editorVersionOnDisk();
+  swVersionCache = null; // re-read from this Thumbcode
+  const patched = patchWebview(EDITOR_DIR);
   if (!patched.ok) log('webview patch incomplete:', patched.reason);
-  vscodePort = await freePort();
-  vscodeReady = false;
-  // Started from a VS Code/code-server terminal? Don't let its IPC env leak in.
+  editorPort = await freePort();
+  editorReady = false;
+  // Started from a Thumbcode/code-server terminal? Don't let its IPC env leak in.
   const env = {};
   for (const [k, v] of Object.entries(process.env)) {
     if (!/^(VSCODE_|CODE_SERVER_|ELECTRON_)/.test(k)) env[k] = v;
@@ -175,13 +180,13 @@ async function startVSCode() {
   env.VSCODE_PROXY_URI = PROXY_DOMAINS[0] && !PROXY_DOMAINS[0].includes('{{host}}')
     ? `${PUBLIC_URL.startsWith('http://') ? 'http' : 'https'}://${PROXY_DOMAINS[0]}/`
     : PUBLIC_URL ? `${PUBLIC_URL}/proxy/{{port}}/` : './proxy/{{port}}/';
-  // For the built-in extension (vscode-extension/), which calls our API.
+  // For the built-in extension (thumbcode-extension/), which calls our API.
   env.THUMBCODE_INTERNAL_URL = `http://${/^(0\.0\.0\.0|::|)$/.test(HOST) ? '127.0.0.1' : HOST.includes(':') ? `[${HOST}]` : HOST}:${PORT}`;
   fs.mkdirSync(SERVER_DATA_DIR, { recursive: true });
   fs.mkdirSync(EXTENSIONS_DIR, { recursive: true });
-  child = spawn(VSCODE_BIN, [
+  child = spawn(EDITOR_BIN, [
     '--host', '127.0.0.1',
-    '--port', String(vscodePort),
+    '--port', String(editorPort),
     '--connection-token-file', TOKEN_FILE,
     '--server-data-dir', SERVER_DATA_DIR,
     '--extensions-dir', EXTENSIONS_DIR,
@@ -189,76 +194,76 @@ async function startVSCode() {
   ], { env, stdio: ['ignore', 'pipe', 'pipe'], detached: true }); // own process group
 
   const out = (buf) => buf.toString().split('\n').filter(Boolean).forEach((l) => {
-    if (process.env.THUMBCODE_DEBUG || /error|fail/i.test(l)) log('[vscode]', l);
+    if (process.env.THUMBCODE_DEBUG || /error|fail/i.test(l)) log('[editor]', l);
   });
   child.stdout.on('data', out);
   child.stderr.on('data', out);
   child.on('exit', (code, sig) => {
     child = null;
-    vscodeReady = false;
+    editorReady = false;
     if (stopping) return;
     const delay = Math.min(30_000, 1000 * 2 ** Math.min(restarts++, 5));
-    log(`VS Code server exited (${sig || code}); restarting in ${delay / 1000}s`);
-    setTimeout(startVSCode, delay);
+    log(`Thumbcode editor exited (${sig || code}); restarting in ${delay / 1000}s`);
+    setTimeout(startEditor, delay);
   });
 
   const me = child;
-  if (await waitReady(vscodePort)) {
+  if (await waitReady(editorPort)) {
     if (child !== me) return; // it already exited and was restarted
-    vscodeReady = true;
+    editorReady = true;
     restarts = 0;
-    log(`VS Code server ready (internal 127.0.0.1:${vscodePort})`);
+    log(`Thumbcode editor ready (internal 127.0.0.1:${editorPort})`);
     if (!bannerShown) { bannerShown = true; printBanner(); }
   } else if (child === me && !stopping) {
     // Didn't come up within a minute: kill it, the exit handler starts a new one.
-    log('VS Code server did not start in time; restarting it');
-    killVSCode('SIGKILL');
+    log('Thumbcode editor did not start in time; restarting it');
+    killEditor('SIGKILL');
   }
 }
 
-// The VS Code folder was updated (Update button, `thumbcode update-vscode`,
+// The editor folder was updated (Update button, `thumbcode update-editor`,
 // or the other Thumbcode sharing this checkout): the running server's files
 // are gone, so restart it on the new version. Open tabs then offer a reload.
 let runningVersion = '';
-function vscodeVersionOnDisk() {
-  try { return fs.readFileSync(path.join(VSCODE_DIR, '.thumbcode-version'), 'utf8').trim(); } catch { return ''; }
+function editorVersionOnDisk() {
+  try { return fs.readFileSync(path.join(EDITOR_DIR, '.thumbcode-version'), 'utf8').trim(); } catch { return ''; }
 }
 setInterval(() => {
   if (!child || stopping || (updateJob && updateJob.running)) return;
-  const now = vscodeVersionOnDisk();
+  const now = editorVersionOnDisk();
   if (runningVersion && now && now !== runningVersion) {
-    log(`VS Code was updated (${runningVersion} → ${now}); restarting it`);
+    log(`The editor was updated (${runningVersion} → ${now}); restarting it`);
     runningVersion = now;
     restarts = 0;
-    killVSCode('SIGTERM');
+    killEditor('SIGTERM');
   }
 }, 10_000).unref();
 
-// Watchdog: a VS Code server that is still running but no longer answers
+// Watchdog: a Thumbcode editor that is still running but no longer answers
 // (deadlock, out of memory, a stuck disk) is restarted, instead of leaving the
 // editor hanging. Only after 3 failed checks in a row (about 1.5 minutes), so a
 // busy moment never costs you your terminals.
 let watchdogFails = 0;
 setInterval(() => {
-  if (!child || !vscodeReady || stopping) { watchdogFails = 0; return; }
+  if (!child || !editorReady || stopping) { watchdogFails = 0; return; }
   const me = child;
-  const r = http.get({ host: '127.0.0.1', port: vscodePort, path: '/version', timeout: 10_000 }, (res) => { res.resume(); watchdogFails = 0; });
+  const r = http.get({ host: '127.0.0.1', port: editorPort, path: '/version', timeout: 10_000 }, (res) => { res.resume(); watchdogFails = 0; });
   const fail = () => {
     if (child !== me) return;
-    if (++watchdogFails >= 3) { log('VS Code server stopped answering; restarting it'); watchdogFails = 0; killVSCode('SIGKILL'); }
+    if (++watchdogFails >= 3) { log('Thumbcode editor stopped answering; restarting it'); watchdogFails = 0; killEditor('SIGKILL'); }
   };
   r.on('timeout', () => r.destroy(new Error('timeout')));
   r.on('error', fail);
 }, 30_000).unref();
 
-// The launcher is a shell script; signal the whole process group so the VS Code
+// The launcher is a shell script; signal the whole process group so the Thumbcode
 // server, extension hosts and terminals all stop with us.
-function killVSCode(sig = 'SIGTERM') {
+function killEditor(sig = 'SIGTERM') {
   if (!child || !child.pid) return;
   try { process.kill(-child.pid, sig); } catch { try { child.kill(sig); } catch { /* gone */ } }
 }
-process.on('exit', () => killVSCode('SIGKILL'));
-// A bug in one request must not end everyone's session (VS Code, terminals,
+process.on('exit', () => killEditor('SIGKILL'));
+// A bug in one request must not end everyone's session (the editor, terminals,
 // unsaved work): log it and keep serving, as code-server does.
 process.on('uncaughtException', (e) => { log('uncaught error (Thumbcode keeps running):', e && e.stack || e); });
 process.on('unhandledRejection', (e) => { log('unhandled rejection (Thumbcode keeps running):', e && e.stack || e); });
@@ -281,7 +286,7 @@ function shutdown() {
   if (stopping) return;
   stopping = true;
   log('stopping…');
-  killVSCode('SIGTERM');
+  killEditor('SIGTERM');
   setTimeout(() => process.exit(0), 1500).unref();
   server.close(() => setTimeout(() => process.exit(0), 300));
 }
@@ -302,7 +307,7 @@ function injectWorkbench(html) {
     return `<meta name="viewport" content="${content}"`;
   });
   // Installable app (PWA): Thumbcode's own manifest and icons. The browser only
-  // uses the first manifest link, so VS Code's is removed. (Ours is fetched with
+  // uses the first manifest link, so the editor's is removed. (Ours is fetched with
   // cookies, so it also works behind a login proxy.)
   html = html.replace(/<link rel="manifest"[^>]*>\s*/g, '').replace(/<link rel="apple-touch-icon"[^>]*>\s*/g, '');
   // Serve webviews from Thumbcode itself instead of Microsoft's CDN.
@@ -327,7 +332,7 @@ function injectWorkbench(html) {
     '<link rel="apple-touch-icon" href="/__thumbcode/icon-192.png">' +
     '<link rel="stylesheet" href="/__thumbcode/mobile.css">' +
     // Phone defaults ride along as a data attribute (no inline script needed).
-    `<script src="/__thumbcode/mobile.js" data-sw-version="${webviewWorkerVersion()}" data-proxy-template="${proxyTemplate()}" data-phone-defaults="${JSON.stringify(readPhoneDefaults()).replace(/&/g, '&amp;').replace(/"/g, '&quot;')}"></script>`;
+    `<script src="/__thumbcode/mobile.js"${DEV ? ' data-trace="1"' : ''} data-sw-version="${webviewWorkerVersion()}" data-proxy-template="${proxyTemplate()}" data-phone-defaults="${JSON.stringify(readPhoneDefaults()).replace(/&/g, '&amp;').replace(/"/g, '&quot;')}"></script>`;
   return html.replace('</head>', tags + '</head>');
 }
 
@@ -341,14 +346,14 @@ function startingPage() {
 <style>html,body{height:100%;margin:0}body{display:flex;align-items:center;justify-content:center;
 background:#1e1e1e;color:#ddd;font:16px system-ui,-apple-system,Roboto,sans-serif;text-align:center}
 b{font-size:22px}p{opacity:.7}</style></head>
-<body><div><b>Starting VS Code…</b><p>This page reloads by itself.</p></div></body></html>`;
+<body><div><b>Starting Thumbcode…</b><p>This page reloads by itself.</p></div></body></html>`;
 }
 
 /* ------------------------------------------------------------------ */
 /* Phone defaults                                                      */
 /* ------------------------------------------------------------------ */
 
-// The webview service-worker version VS Code expects (the `v=` in
+// The webview service-worker version Thumbcode expects (the `v=` in
 // service-worker.js?v=N). mobile.js registers that worker from the main page;
 // see "Webviews behind a login" in docs/architecture.md.
 let swVersionCache = null;
@@ -356,7 +361,7 @@ function webviewWorkerVersion() {
   if (swVersionCache !== null) return swVersionCache;
   swVersionCache = '';
   try {
-    const js = fs.readFileSync(path.join(VSCODE_DIR, 'out', 'vs', 'code', 'browser', 'workbench', 'workbench.js'), 'utf8');
+    const js = fs.readFileSync(path.join(EDITOR_DIR, 'out', 'vs', 'code', 'browser', 'workbench', 'workbench.js'), 'utf8');
     const i = js.indexOf('swVersion:String(this.');
     if (i > 0) {
       const field = /swVersion:String\(this\.(\w+)\)/.exec(js.slice(i, i + 40))[1];
@@ -405,10 +410,10 @@ function installInfo() {
   const lib = path.dirname(app);
   const installed = path.basename(app) === 'thumbcode' && path.basename(lib) === 'lib' &&
     fs.existsSync(path.join(app, '.thumbcode-source'));
-  let version = '', vscode = '';
+  let version = '', editor = '';
   try { version = JSON.parse(fs.readFileSync(path.join(app, 'package.json'), 'utf8')).version; } catch {}
-  try { vscode = fs.readFileSync(path.join(VSCODE_DIR, '.thumbcode-version'), 'utf8').trim(); } catch {}
-  return { installed, app, prefix: path.dirname(lib), data: DATA_DIR, version, vscode };
+  try { editor = fs.readFileSync(path.join(EDITOR_DIR, '.thumbcode-version'), 'utf8').trim(); } catch {}
+  return { installed, app, prefix: path.dirname(lib), data: DATA_DIR, version, editor };
 }
 
 // Removes exactly what install.sh created. purge also removes settings,
@@ -435,13 +440,33 @@ function uninstallFiles(purge) {
 function originOk(req) {
   const origin = req.headers.origin;
   if (!origin) return true;
-  const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim().toLowerCase();
-  try { return new URL(origin).host.toLowerCase() === host; } catch { return false; }
+  // The public host (from the proxy in front) or the host the request was
+  // sent to. Both count: a port proxy (another Thumbcode's 3000-… address,
+  // for one) rewrites Origin and Host to localhost but keeps X-Forwarded-Host.
+  const first = (v) => String(v || '').split(',')[0].trim().toLowerCase();
+  let o;
+  try { o = new URL(origin).host.toLowerCase(); } catch { return false; }
+  return o === first(req.headers['x-forwarded-host']) || o === first(req.headers.host);
 }
 
 async function handleApi(req, res, sub) {
+  // Opt-in keyboard trace from a phone (page opened with #tctrace): lines go
+  // to kbtrace.log in the data folder, for debugging the on-screen keyboard.
+  if (sub === 'trace' && req.method === 'POST') {
+    if (!originOk(req)) return send(res, 403, { error: 'cross-origin' });
+    let body = '';
+    req.setEncoding('utf8');
+    req.on('data', (c) => { body += c; if (body.length > 256 * 1024) req.destroy(); });
+    req.on('end', () => {
+      const file = path.join(DATA_DIR, 'kbtrace.log');
+      let size = 0; try { size = fs.statSync(file).size; } catch { /* new */ }
+      if (size < 5 * 1024 * 1024) fs.appendFile(file, body.replace(/\r/g, '') + '\n', () => {});
+      send(res, 204, '');
+    });
+    return;
+  }
   if (sub === 'health') {
-    return send(res, vscodeReady ? 200 : 503, { ok: vscodeReady, vscode: vscodeReady ? 'ready' : 'starting', version: runningVersion });
+    return send(res, editorReady ? 200 : 503, { ok: editorReady, editor: editorReady ? 'ready' : 'starting', version: runningVersion });
   }
 
   // Link that opens the import dialog (PCs have no ☰ menu).
@@ -468,9 +493,9 @@ async function handleApi(req, res, sub) {
       const body = JSON.parse((await readBody(req)) || '{}');
       if (!installInfo().installed) return send(res, 409, { error: 'running from a source folder (npm start); stop it and delete the folder to remove it' });
       stopping = true;
-      killVSCode('SIGTERM');
+      killEditor('SIGTERM');
       let out;
-      try { out = uninstallFiles(!!body.purge); } catch (e) { stopping = false; startVSCode(); throw e; }
+      try { out = uninstallFiles(!!body.purge); } catch (e) { stopping = false; startEditor(); throw e; }
       log('uninstalled; exiting');
       send(res, 200, out);
       setTimeout(() => process.exit(0), 500);
@@ -487,7 +512,7 @@ async function handleApi(req, res, sub) {
       if (updateJob && updateJob.running) return send(res, 409, { error: 'an update is already running' });
       const body = JSON.parse((await readBody(req)) || '{}');
       if (updateBlocker()) return send(res, 409, { error: 'update with ' + updateBlocker() });
-      if (body.target === 'thumbcode') updateApp(); else updateVSCode();
+      if (body.target === 'thumbcode') updateApp(); else updateEditor();
       return send(res, 202, updateInfo());
     }
     if (sub === 'api/import' && req.method === 'GET') {
@@ -515,14 +540,14 @@ async function handleApi(req, res, sub) {
 }
 
 /* ------------------------------------------------------------------ */
-/* Updates: the bundled VS Code (checked daily) and Thumbcode itself  */
+/* Updates: the bundled editor (checked daily) and Thumbcode itself       */
 /* ------------------------------------------------------------------ */
 
 // THUMBCODE_UPDATE_CHECK=0 turns the daily check off. THUMBCODE_AUTO_UPDATE=1 (or
-// the switch in Mobile Settings) updates VS Code whenever Thumbcode starts,
+// the switch in Mobile Settings) updates the editor whenever Thumbcode starts,
 // before the editor opens, so no session is interrupted.
 const UPDATE_CHECK = process.env.THUMBCODE_UPDATE_CHECK !== '0';
-const PINNED = process.env.THUMBCODE_VSCODE_VERSION || '';
+const PINNED = process.env.THUMBCODE_EDITOR_VERSION || '';
 const autoUpdateOn = () => (process.env.THUMBCODE_AUTO_UPDATE ? process.env.THUMBCODE_AUTO_UPDATE === '1' : !!state.autoUpdate);
 let updateJob = null;
 const saved = state.update || {};
@@ -546,8 +571,8 @@ async function latestRelease(repo) {
   return r.json();
 }
 
-// One check covers both: the newest openvscode-server (VS Code) and the
-// newest Thumbcode release (which also brings the VS Code it was tested with).
+// One check covers both: the newest openvscode-server (the editor) and the
+// newest Thumbcode release (which also brings the editor it was tested with).
 async function checkUpdate() {
   const [vs, pc] = await Promise.allSettled([latestRelease('gitpod-io/openvscode-server'), latestRelease(THUMBCODE_GITHUB)]);
   const errors = [];
@@ -564,17 +589,17 @@ async function checkUpdate() {
   return updateCheck;
 }
 
-// Can this process replace the VS Code folder? Not in the Docker image (it
+// Can this process replace the editor folder? Not in the Docker image (it
 // runs as an unprivileged user; updates come with a new image) or in a
 // read-only install. Then the UI says how to update instead of offering it.
 function updateBlocker() {
   if (process.env.THUMBCODE_UPDATE_VIA) return process.env.THUMBCODE_UPDATE_VIA;
-  try { fs.accessSync(VSCODE_DIR, fs.constants.W_OK); fs.accessSync(path.dirname(VSCODE_DIR), fs.constants.W_OK); return ''; }
-  catch { return `make ${path.dirname(VSCODE_DIR)} writable for this user, or update as its owner`; }
+  try { fs.accessSync(EDITOR_DIR, fs.constants.W_OK); fs.accessSync(path.dirname(EDITOR_DIR), fs.constants.W_OK); return ''; }
+  catch { return `make ${path.dirname(EDITOR_DIR)} writable for this user, or update as its owner`; }
 }
 
 function updateInfo() {
-  const current = plainVersion(vscodeVersionOnDisk());
+  const current = plainVersion(editorVersionOnDisk());
   const info = installInfo();
   return {
     current, latest: updateCheck.latest, checkedAt: updateCheck.checkedAt, error: updateCheck.error,
@@ -602,15 +627,15 @@ function runJob(target, cmd, args, opts = {}) {
 }
 
 // Downloads into a staging folder, patches it, swaps it in, then restarts
-// VS Code on it. Open tabs reconnect and offer a reload.
-async function updateVSCode() {
-  const before = vscodeVersionOnDisk();
-  const ok = await runJob('vscode', 'bash', [path.join(__dirname, 'scripts', 'fetch-vscode.sh'), VSCODE_DIR]);
-  const now = vscodeVersionOnDisk();
+// the editor on it. Open tabs reconnect and offer a reload.
+async function updateEditor() {
+  const before = editorVersionOnDisk();
+  const ok = await runJob('editor', 'bash', [path.join(__dirname, 'scripts', 'fetch-editor.sh'), EDITOR_DIR]);
+  const now = editorVersionOnDisk();
   if (ok && now !== before) {
-    updateJob.log.push(`Restarting VS Code on ${now}…`);
+    updateJob.log.push(`Restarting the editor on ${now}…`);
     runningVersion = now; restarts = 0;
-    killVSCode('SIGTERM'); // the exit handler starts the new one
+    killEditor('SIGTERM'); // the exit handler starts the new one
   }
   await checkUpdate();
 }
@@ -643,12 +668,12 @@ if (require.main === module && !process.argv.some((a) => a === '--import' || a =
 
 let importJob = null;
 function importOptions(what = {}) {
-  let vscodeVersion = '0.0.0';
-  try { vscodeVersion = JSON.parse(fs.readFileSync(path.join(VSCODE_DIR, 'package.json'), 'utf8')).version; } catch {}
+  let editorVersion = '0.0.0';
+  try { editorVersion = JSON.parse(fs.readFileSync(path.join(EDITOR_DIR, 'package.json'), 'utf8')).version; } catch {}
   return {
     userDir: path.join(SERVER_DATA_DIR, 'data', 'User'),
     extensionsDir: EXTENSIONS_DIR, serverDataDir: SERVER_DATA_DIR,
-    vscodeBin: VSCODE_BIN, vscodeVersion,
+    editorBin: EDITOR_BIN, editorVersion,
     settings: what.settings, keybindings: what.keybindings, snippets: what.snippets, extensions: what.extensions,
   };
 }
@@ -662,15 +687,15 @@ function startImport(src, what) {
 }
 
 /* ------------------------------------------------------------------ */
-/* Routing: VS Code or a dev server                                     */
+/* Routing: the editor or a dev server                                    */
 /* ------------------------------------------------------------------ */
 
 // /proxy/<port>/x    -> 127.0.0.1:<port>/x                 (prefix removed)
 // /absproxy/<port>/x -> 127.0.0.1:<port>/absproxy/<port>/x (prefix kept, for
 //                       apps configured with that base path)
-// Anything else      -> the internal VS Code server.
+// Anything else      -> the internal Thumbcode editor.
 // Webview frames are served under /__webview-<N>/<original path> (see
-// mobile.js). VS Code sends its static files with a one-year cache, so a
+// mobile.js). Thumbcode sends its static files with a one-year cache, so a
 // browser would keep using an unpatched webview page; the alias gives the
 // patched page a fresh URL and serves it uncached. Bump N when the patch in
 // scripts/patch-webview.js changes.
@@ -687,19 +712,19 @@ function domainPort(req) {
 function route(req) {
   const dp = domainPort(req);
   if (dp) {
-    if (dp < 1 || dp > 65535 || dp === PORT || dp === vscodePort) return { error: 403 };
+    if (dp < 1 || dp > 65535 || dp === PORT || dp === editorPort) return { error: 403 };
     return { kind: 'dev', port: dp, path: req.url || '/', domain: true };
   }
   const w = WEBVIEW_ALIAS.exec(req.url || '');
-  if (w) return { kind: 'vscode', port: vscodePort, path: w[1], noCache: true };
+  if (w) return { kind: 'editor', port: editorPort, path: w[1], noCache: true };
   const m = /^\/(proxy|absproxy)\/(\d{1,5})(\/.*|\?.*|$)/.exec(req.url || '');
   if (m) {
     const port = Number(m[2]);
-    if (port < 1 || port > 65535 || port === PORT || port === vscodePort) return { error: 403 };
+    if (port < 1 || port > 65535 || port === PORT || port === editorPort) return { error: 403 };
     if (!m[3].startsWith('/') && m[1] === 'proxy') return { redirectTo: `/proxy/${port}/${m[3]}` };
     return { kind: 'dev', port, path: m[1] === 'proxy' ? m[3] : req.url };
   }
-  return { kind: 'vscode', port: vscodePort, path: req.url };
+  return { kind: 'editor', port: editorPort, path: req.url };
 }
 
 function forwardHeaders(req, target) {
@@ -708,8 +733,8 @@ function forwardHeaders(req, target) {
   headers['x-forwarded-for'] = headers['x-forwarded-for'] ? `${headers['x-forwarded-for']}, ${remote}` : remote;
   if (!headers['x-forwarded-proto']) headers['x-forwarded-proto'] = req.socket.encrypted ? 'https' : 'http';
   if (!headers['x-forwarded-host'] && headers.host) headers['x-forwarded-host'] = headers.host;
-  if (target.kind === 'vscode') {
-    // The VS Code server only accepts requests carrying the token.
+  if (target.kind === 'editor') {
+    // The Thumbcode editor only accepts requests carrying the token.
     const cookies = String(headers.cookie || '').split(';').map((s) => s.trim())
       .filter((s) => s && !s.startsWith('vscode-tkn='));
     cookies.push(`vscode-tkn=${token}`);
@@ -722,25 +747,67 @@ function forwardHeaders(req, target) {
   return headers;
 }
 
+/* DevTools for forwarded websites on phones (no browser DevTools there).
+   Their HTML pages get one small script (public/devtools-loader.js): on a
+   touch screen it shows a draggable 🐞 button that loads Eruda (a console,
+   element inspector and network viewer inside the page) when tapped. "Hide
+   on this website" sets a cookie on that website's address; then its pages
+   pass through untouched (…/__thumbcode_devtools/on shows it again). The
+   editor itself never gets any of it. */
+const DEVTOOLS_RE = /^(\/proxy\/\d{1,5})?\/__thumbcode_devtools\/([\w.-]+)$/;
+const DEVTOOLS_COOKIE = 'thumbcode_devtools';
+const DEVTOOLS_FILES = { 'eruda.js': 'vendor/eruda.js', 'loader.js': 'devtools-loader.js' };
+function devtoolsRoute(req, res, url, prefix, name) {
+  if (DEVTOOLS_FILES[name]) {
+    let body;
+    try { body = fs.readFileSync(path.join(PUBLIC_DIR, DEVTOOLS_FILES[name])); } catch { return send(res, 404, 'not found', 'text/plain'); }
+    return send(res, 200, body, MIME['.js'], { 'cache-control': 'no-cache' });
+  }
+  if (name === 'on' || name === 'off') {
+    const back = url.searchParams.get('back') || '';
+    const to = back.startsWith('/') && !back.startsWith('//') ? back : prefix + '/';
+    const cookiePath = prefix ? prefix + '/' : '/';
+    const cookie = name === 'off'
+      ? `${DEVTOOLS_COOKIE}=0; Path=${cookiePath}; Max-Age=31536000; SameSite=Lax`
+      : `${DEVTOOLS_COOKIE}=; Path=${cookiePath}; Max-Age=0; SameSite=Lax`;
+    res.writeHead(302, { location: to, 'set-cookie': cookie, 'cache-control': 'no-store' });
+    return res.end();
+  }
+  return send(res, 404, 'not found', 'text/plain');
+}
+function wantsDevtools(req, target) {
+  return target.kind === 'dev' && req.method === 'GET' && /text\/html/.test(req.headers.accept || '') &&
+    !new RegExp(`(?:^|;\\s*)${DEVTOOLS_COOKIE}=0(?:;|$)`).test(String(req.headers.cookie || ''));
+}
+function injectDevtools(html) {
+  if (html.includes('/__thumbcode_devtools/loader.js')) return html;
+  const tag = '<script src="/__thumbcode_devtools/loader.js"></script>';
+  const head = /<head(\s[^>]*)?>/i.exec(html);
+  if (head) return html.slice(0, head.index + head[0].length) + tag + html.slice(head.index + head[0].length);
+  return tag + html;
+}
+
 function proxyHttp(req, res, target) {
   const headers = forwardHeaders(req, target);
-  const maybePage = target.kind === 'vscode' && req.method === 'GET' && /text\/html/.test(req.headers.accept || '');
-  if (maybePage) headers['accept-encoding'] = 'identity'; // we edit the HTML
+  const maybePage = target.kind === 'editor' && req.method === 'GET' && /text\/html/.test(req.headers.accept || '');
+  const devtools = wantsDevtools(req, target);
+  if (maybePage || devtools) headers['accept-encoding'] = 'identity'; // we edit the HTML
 
   const upstream = http.request({
     host: '127.0.0.1', port: target.port, method: req.method, path: target.path, headers,
   }, (up) => {
-    // The upstream answer can break off midway (VS Code restarting, a dev
+    // The upstream answer can break off midway (the editor restarting, a dev
     // server crashing): drop this response only, never the whole server.
     up.on('error', () => res.destroy());
     const type = up.headers['content-type'] || '';
     const enc = up.headers['content-encoding'];
-    if (maybePage && up.statusCode === 200 && type.includes('text/html') && (!enc || enc === 'identity')) {
+    if ((maybePage || devtools) && up.statusCode === 200 && type.includes('text/html') && (!enc || enc === 'identity')) {
       const chunks = [];
       up.on('data', (c) => chunks.push(c));
       up.on('end', () => {
         let html = Buffer.concat(chunks).toString('utf8');
-        try { html = injectWorkbench(html); } catch (e) { log('could not add the mobile layer:', e.message); }
+        if (devtools) html = injectDevtools(html);
+        else try { html = injectWorkbench(html); } catch (e) { log('could not add the mobile layer:', e.message); }
         const out = Buffer.from(html);
         const h = { ...up.headers, 'content-length': out.length };
         delete h['transfer-encoding'];
@@ -772,17 +839,22 @@ function proxyHttp(req, res, target) {
         `Start your dev server on 127.0.0.1:${target.port} or 0.0.0.0:${target.port}.\n`, 'text/plain; charset=utf-8');
     }
     if (maybePage) send(res, 503, startingPage(), 'text/html; charset=utf-8');
-    else send(res, 502, `Thumbcode: VS Code server unavailable (${e.message})`, 'text/plain');
+    else send(res, 502, `Thumbcode: editor unavailable (${e.message})`, 'text/plain');
   });
   req.pipe(upstream);
 }
 
 function proxyUpgrade(req, socket, head) {
-  const reject = (code, msg) => socket.end(`HTTP/1.1 ${code} ${msg}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n`);
-  if (!originOk(req)) return reject(403, 'Forbidden');
+  // A refused websocket shows in the browser only as "status code 1006", so
+  // say why here.
+  const reject = (code, msg, why) => {
+    log(`websocket refused (${code}): ${why}`);
+    socket.end(`HTTP/1.1 ${code} ${msg}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n`);
+  };
+  if (!originOk(req)) return reject(403, 'Forbidden', `origin ${req.headers.origin} is not ${req.headers['x-forwarded-host'] || req.headers.host}`);
   const target = route(req);
-  if (target.error || target.redirectTo) return reject(403, 'Forbidden');
-  if (target.kind === 'vscode' && !vscodeReady) return reject(503, 'Service Unavailable');
+  if (target.error || target.redirectTo) return reject(403, 'Forbidden', `no route for ${req.url}`);
+  if (target.kind === 'editor' && !editorReady) return reject(503, 'Service Unavailable', 'Thumbcode editor still starting');
   const up = net.connect(target.port, '127.0.0.1', () => {
     let raw = `${req.method} ${target.path} HTTP/1.1\r\n`;
     for (const [k, v] of Object.entries(forwardHeaders(req, target))) {
@@ -811,6 +883,11 @@ function proxyUpgrade(req, socket, head) {
 const server = http.createServer((req, res) => {
   let url;
   try { url = new URL(req.url || '/', 'http://x'); } catch { return send(res, 400, 'Bad request', 'text/plain'); }
+
+  // DevTools (Eruda) for forwarded apps; answered on every host, a port
+  // address (3000-…) included, before anything is forwarded.
+  const dt = DEVTOOLS_RE.exec(url.pathname);
+  if (dt && req.method === 'GET') return devtoolsRoute(req, res, url, dt[1] || '', dt[2]);
 
   // Port subdomain (3000-mobile.example.com): the whole site is that app.
   if (domainPort(req)) {
@@ -844,9 +921,9 @@ const server = http.createServer((req, res) => {
     if (folder && folder !== state.lastFolder) { state.lastFolder = folder; saveState(); }
   }
 
-  if (!vscodeReady) {
+  if (!editorReady) {
     if (req.method === 'GET' && /text\/html/.test(req.headers.accept || '')) return send(res, 503, startingPage(), 'text/html; charset=utf-8');
-    return send(res, 503, { error: 'VS Code server is starting' });
+    return send(res, 503, { error: 'Thumbcode editor is starting' });
   }
   proxyHttp(req, res, target);
 });
@@ -866,7 +943,7 @@ server.on('clientError', (err, socket) => {
 
 /* ------------------------------------------------------------------ */
 
-// One Thumbcode per data folder: a second VS Code server on the same
+// One Thumbcode per data folder: a second Thumbcode editor on the same
 // folder and connection token breaks the first one's connections.
 const LOCK_FILE = path.join(DATA_DIR, 'thumbcode.lock');
 function takeDataLock() {
@@ -909,12 +986,12 @@ async function main() {
   });
   if (autoUpdateOn() && !PINNED && !updateBlocker()) {
     // Before the editor opens; if GitHub can't be reached, the current version is kept.
-    log('auto-update: checking for a newer VS Code…');
-    await runJob('vscode', 'bash', [path.join(__dirname, 'scripts', 'fetch-vscode.sh'), VSCODE_DIR]);
+    log('auto-update: checking for a newer editor…');
+    await runJob('editor', 'bash', [path.join(__dirname, 'scripts', 'fetch-editor.sh'), EDITOR_DIR]);
     updateJob = null;
     checkUpdate();
   }
-  await startVSCode();
+  await startEditor();
 }
 
 if (require.main === module) {

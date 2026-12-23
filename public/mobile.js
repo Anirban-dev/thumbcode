@@ -1,6 +1,6 @@
 /*
- * Thumbcode mobile layer — injected into the VS Code workbench page.
- * Loaded synchronously in <head>, before VS Code measures the window.
+ * Thumbcode mobile layer — injected into the Thumbcode workbench page.
+ * Loaded synchronously in <head>, before Thumbcode measures the window.
  */
 (function () {
   'use strict';
@@ -8,9 +8,9 @@
 
   const SCRIPT = document.currentScript;
 
-  /* Responsive layout: wide screens get the normal desktop VS Code, untouched.
+  /* Responsive layout: wide screens get the normal desktop Thumbcode, untouched.
    * Narrow screens (phones, or a phone in landscape) get the phone layout:
-   * phone-friendly VS Code defaults for this page load only (your own
+   * phone-friendly Thumbcode defaults for this page load only (your own
    * settings.json still wins, and the PC is not affected) plus the drawer UI
    * below. Mobile settings can force either layout. */
   const LAYOUT_KEY = 'thumbcode.layout'; // auto | phone | desktop
@@ -24,11 +24,11 @@
   try {
     const meta = document.getElementById('vscode-workbench-web-configuration');
     const conf = JSON.parse(meta.getAttribute('data-settings'));
-    // Webviews are served by Thumbcode itself; VS Code needs that endpoint as an
+    // Webviews are served by Thumbcode itself; Thumbcode needs that endpoint as an
     // absolute URL (it derives the expected message origin from it).
     if (conf.webviewEndpoint && conf.webviewEndpoint.startsWith('/')) {
       // /__webview-3/ is a fresh, uncached URL for the patched webview page
-      // (VS Code caches the original for a year). See WEBVIEW_ALIAS in server.js.
+      // (Thumbcode caches the original for a year). See WEBVIEW_ALIAS in server.js.
       conf.webviewEndpoint = location.origin + '/__webview-3' + conf.webviewEndpoint;
     }
     if (conf.webviewEndpoint && conf.webviewEndpoint.startsWith(location.origin)) WEBVIEW_PRE = conf.webviewEndpoint.replace(/\/?$/, '/');
@@ -38,7 +38,7 @@
     }
     const confText = JSON.stringify(conf);
     meta.setAttribute('data-settings', confText);
-    // Ports, like code-server: VS Code detects servers started in the terminal
+    // Ports, like code-server: Thumbcode detects servers started in the terminal
     // and shows them in the Ports view ("Your application running on port
     // 3000 is available"), but only when the page gives it a tunnel provider.
     // Ours "forwards" a port by pointing at Thumbcode's proxy for it. The
@@ -60,7 +60,7 @@
     // Live Server, Jupyter, …) get the proxy URL for localhost ports.
     const resolveExternalUri = async (uri) => {
       const m = /^(https?):\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]):(\d+)(\/[^?#]*)?(\?[^#]*)?(#.*)?$/.exec(uri.toString(true));
-      // not Thumbcode's own address (VS Code also passes the forwarded URLs here)
+      // not Thumbcode's own address (Thumbcode also passes the forwarded URLs here)
       if (!m || m[2] === location.hostname || `${m[2]}:${m[3]}` === location.host) return uri;
       const x = new URL(portUrl(m[3]).replace(/\/$/, '') + (m[4] || '/') + (m[5] || '') + (m[6] || ''));
       return uri.with({ scheme: x.protocol.slice(0, -1), authority: x.host, path: x.pathname, query: x.search.slice(1), fragment: x.hash.slice(1) });
@@ -79,9 +79,45 @@
 
   const SRC = (SCRIPT && SCRIPT.src) || '';
   const BASE = SRC ? SRC.replace(/mobile\.js(\?.*)?$/, '') : '/__thumbcode/';
-  // VS Code picks Mac keybindings only when the UA says "Macintosh" (iPad desktop mode).
+  // Thumbcode picks Mac keybindings only when the UA says "Macintosh" (iPad desktop mode).
   const IS_MAC = /Macintosh/.test(navigator.userAgent);
   const IS_TOUCH = matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
+
+  // Opt-in keyboard trace, for debugging the on-screen keyboard on a real
+  // phone: open the page with #tctrace (stop: #tctrace=0). Taps, focus moves,
+  // keyboard height and lock actions go to kbtrace.log in the data folder.
+  const TRACE = (() => {
+    try {
+      if (/tctrace=0/.test(location.hash)) localStorage.removeItem('thumbcode.trace');
+      else if (/tctrace/.test(location.hash)) localStorage.setItem('thumbcode.trace', '1');
+      // The dev copy (npm run dev) always traces, unless turned off with #tctrace=0.
+      if (SCRIPT && SCRIPT.dataset.trace === '1' && !/tctrace=0/.test(location.hash)) return true;
+      return localStorage.getItem('thumbcode.trace') === '1';
+    } catch { return false; }
+  })();
+  const traceBuf = [];
+  const traceT0 = Date.now();
+  const tlbl = (e) => {
+    if (!e) return '-';
+    if (e === document.body) return 'body';
+    const c = typeof e.className === 'string' ? e.className.trim().split(/\s+/).slice(0, 2).join('.') : '';
+    return ((e.id ? '#' + e.id : '') + (c ? '.' + c : '') || e.tagName || '?').slice(0, 48);
+  };
+  function trace(...a) {
+    if (!TRACE) return;
+    const line = ((Date.now() - traceT0) / 1000).toFixed(3) + ' ' + a.join(' ');
+    traceBuf.push(line);
+  }
+  if (TRACE) {
+    trace('START', new Date().toISOString(), navigator.userAgent, 'EditContext:' + ('EditContext' in window));
+    const flush = () => {
+      if (!traceBuf.length) return;
+      const body = traceBuf.splice(0).join('\n');
+      fetch(BASE + 'trace', { method: 'POST', body, keepalive: true }).catch(() => {});
+    };
+    setInterval(flush, 1000);
+    addEventListener('pagehide', flush);
+  }
 
   /* ================================================================ */
   /* Config                                                            */
@@ -126,7 +162,7 @@
   function save() { localStorage.setItem(STORE_KEY, JSON.stringify(cfg)); }
 
   /* ================================================================ */
-  /* Viewport: keep VS Code above the key bar and the soft keyboard    */
+  /* Viewport: keep Thumbcode above the key bar and the soft keyboard    */
   /* ================================================================ */
 
   let reserved = 0; // px at the bottom taken by the key bar
@@ -145,7 +181,7 @@
     });
   } catch (e) { console.warn('[thumbcode] cannot patch innerHeight', e); }
   if (vv && vvDesc) {
-    // iOS: VS Code sizes the workbench from visualViewport.
+    // iOS: Thumbcode sizes the workbench from visualViewport.
     try {
       Object.defineProperty(vv, 'height', {
         configurable: true, enumerable: true,
@@ -161,7 +197,42 @@
     ownResize = false;
   }
 
+  // VS Code's menu bar (File/Edit… at the top of the Files drawer on phones)
+  // closes its open menu on every window resize. Opening it takes focus from
+  // the text field, the phone keyboard slides down, the page resizes, and the
+  // menu shut as soon as it opened. VS Code already skips that on iPhones; this
+  // does the same on every touch screen, for that one listener only: the
+  // layout still gets every resize. (mobile.js runs before VS Code, so its
+  // listener can be recognised as it's added: a short resize handler that
+  // blurs the menu bar unless pointer events are on.)
+  if (IS_TOUCH) {
+    const wrapped = new WeakMap();
+    const isMenubarClose = (fn) => {
+      if (typeof fn !== 'function') return false;
+      const src = Function.prototype.toString.call(fn);
+      return src.length < 160 && src.includes('pointerEvents') && src.includes('.blur()');
+    };
+    const origAdd = window.addEventListener;
+    const origRemove = window.removeEventListener;
+    window.addEventListener = function (type, fn, opts) {
+      if (type === 'resize' && isMenubarClose(fn)) {
+        if (!wrapped.has(fn)) {
+          wrapped.set(fn, function (e) {
+            if (document.querySelector('.menubar-menu-button.open')) { trace('menu bar kept open on resize'); return; }
+            return fn.call(this, e);
+          });
+        }
+        return origAdd.call(this, type, wrapped.get(fn), opts);
+      }
+      return origAdd.call(this, type, fn, opts);
+    };
+    window.removeEventListener = function (type, fn, opts) {
+      return origRemove.call(this, type, (type === 'resize' && wrapped.get(fn)) || fn, opts);
+    };
+  }
+
   let baseline = realVVHeight();
+  let noFieldSince = 0;
   let lastOrientation = screen.orientation ? screen.orientation.type : window.orientation;
   // The page asks the browser to shrink itself above the on-screen keyboard
   // (interactive-widget=resizes-content, set by server.js), so the key bar,
@@ -177,7 +248,17 @@
     if (o !== lastOrientation) { lastOrientation = o; baseline = realVVHeight(); }
     const h = realVVHeight();
     const el = document.activeElement;
-    if (!IS_TOUCH || !isEditable(el) || (inOwnUi(el) && el !== catcher)) { baseline = h; return false; }
+    if (!IS_TOUCH || !isEditable(el) || (inOwnUi(el) && el !== catcher)) {
+      // But the keyboard takes a moment to slide away (and with the lock
+      // open it stays): a keyboard-sized drop only counts as the new full
+      // height once no field has had focus for a while. Small changes (the
+      // address bar) count at once.
+      const now = Date.now();
+      if (!noFieldSince) noFieldSince = now;
+      if (h >= baseline - 150 || now - noFieldSince > 1500) baseline = h;
+      return false;
+    }
+    noFieldSince = 0;
     if (h > baseline) baseline = h;
     return baseline - h > 150;
   }
@@ -413,7 +494,7 @@
 
   function combo(c) { sendKey(parseCombo(c)); }
   // A workbench-wide shortcut (toggle side bar, …) sent to a neutral part of
-  // VS Code, not to what has focus: the terminal or a text box would otherwise
+  // Thumbcode, not to what has focus: the terminal or a text box would otherwise
   // take the key (Ctrl+B in a terminal goes to the shell). Focus stays put.
   function wbCombo(c) {
     const el = document.querySelector('.monaco-workbench .part.statusbar') || document.querySelector('.monaco-workbench') || document.body;
@@ -467,7 +548,8 @@
       keyboardCatcher(); // nothing to type into on screen: the keyboard still opens; tap a field to type there
     // Already focused but the keyboard was swiped away: re-focus to bring it
     // back. Not while it's open: blur + focus would close and reopen it.
-    if (document.activeElement === t) { if (keyboardOpen()) return; t.blur(); }
+    trace('showKeyboard target', tlbl(t), 'active', tlbl(document.activeElement), 'kbOpen?', keyboardOpen());
+    if (document.activeElement === t) { if (keyboardOpen()) return; trace('  -> blur+refocus'); t.blur(); }
     t.focus({ preventScroll: true });
   }
 
@@ -513,6 +595,7 @@
     return el;
   }
   function setKbLock(mode) {
+    trace('setKbLock', mode);
     cfg.kbLock = mode; save();
     for (const el of [...noKbEls, ...document.querySelectorAll('[data-pk-im]')]) {
       if (el.dataset.pkIm === undefined) continue;
@@ -531,10 +614,26 @@
     }
   }
   function setupKbLock() {
+    if (TRACE) {
+      for (const t of ['pointerdown', 'click']) document.addEventListener(t, (e) => trace(t, tlbl(e.target)), true);
+      document.addEventListener('focusin', (e) => trace('focusin ', tlbl(e.target), 'from', tlbl(e.relatedTarget)), true);
+      document.addEventListener('focusout', (e) => trace('focusout', tlbl(e.target), 'to', tlbl(e.relatedTarget)), true);
+      document.addEventListener('visibilitychange', () => trace('visibility', document.visibilityState));
+      let lastH = 0;
+      const vvTrace = () => {
+        const h = Math.round(realVVHeight());
+        if (h === lastH) return;
+        lastH = h;
+        trace('height', h, 'inner', Math.round(realInnerHeight()), 'baseline', Math.round(baseline), 'keyboardOpen', keyboardOpen(), 'active', tlbl(document.activeElement));
+      };
+      if (vv) vv.addEventListener('resize', vvTrace);
+      addEventListener('resize', vvTrace);
+      trace('kbLock at start', cfg.kbLock);
+    }
     document.addEventListener('focusin', (e) => { if (cfg.kbLock === 'closed' && !inOwnUi(e.target)) noKeyboard(e.target); }, true);
     // Locked open: browsers only open the keyboard during a tap, so re-open it
     // right after each tap that left it closed.
-    // Wait until VS Code has settled where focus goes (a tap that opens the
+    // Wait until Thumbcode has settled where focus goes (a tap that opens the
     // Command Palette, Find or a chat box focuses its own field a moment
     // later): acting right away would focus something else first, and the
     // keyboard would close and reopen (flicker). Only if nothing typeable has
@@ -544,7 +643,12 @@
       if (cfg.kbLock !== 'open' || inOwnUi(e.target)) return;
       clearTimeout(reopenTimer);
       reopenTimer = setTimeout(() => {
+        trace('lock check 350ms: active', tlbl(deepActive()));
         if (cfg.kbLock !== 'open' || isEditable(deepActive())) return;
+        // A menu (File/Edit…, right-click) has focus: it closes when it loses
+        // it. The keyboard comes back with the next tap once it's closed.
+        const a = document.activeElement;
+        if (a && a.closest && a.closest('.menubar, .monaco-menu-container, .context-view')) return;
         showKeyboard();
       }, 350);
     });
@@ -556,7 +660,10 @@
     // Menus, dialogs, pickers, other text boxes and webviews are left alone.
     const origFocus = HTMLElement.prototype.focus;
     const NAV = '.part.sidebar, .part.auxiliarybar, .part.activitybar, .part.titlebar, .part.statusbar, .part.banner, .part.editor .title, .part.panel > .composite.title';
-    const KEEP_FOCUS_OUT = '.monaco-menu-container, .context-view, .quick-input-widget, .monaco-dialog-box, .notifications-toasts, .notifications-center, .monaco-hover, .find-widget, .rename-box, .webview, iframe';
+    // (.menubar: VS Code's File/Edit/… menu, at the top of the Files drawer on
+    // phones. A menu only stays open while it has focus, so it gets it; the
+    // keyboard comes back once you pick an item or tap away.)
+    const KEEP_FOCUS_OUT = '.menubar, .monaco-menu-container, .context-view, .quick-input-widget, .monaco-dialog-box, .notifications-toasts, .notifications-center, .monaco-hover, .find-widget, .rename-box, .webview, iframe';
     // Switching tabs or files swaps the editor's hidden text box, so focus
     // can sit on the page for a moment: that still counts as "typing".
     let typedAt = 0;
@@ -566,6 +673,7 @@
     const shown = (e) => e && e.isConnected && e.getClientRects().length > 0;
     function refocusTyping() {
       const a = document.activeElement;
+      trace('refocusTyping from', tlbl(a));
       if (isEditable(a) && a !== catcher) return;
       const t = (shown(lastEditable) && lastEditable) ||
         [...document.querySelectorAll('.part.editor .editor-group-container.active .monaco-editor :is(.native-edit-context, textarea.inputarea)')].find(shown);
@@ -577,9 +685,43 @@
       if (!el.closest(NAV) || el.closest(KEEP_FOCUS_OUT)) return false;
       return el !== document.activeElement && typing();
     };
-    // 1. VS Code moving focus itself (a tapped list row, tab, view): skipped.
+    // Dialogs (errors such as "the workbench failed to connect", confirms)
+    // put focus on their buttons, which closes the keyboard, and pull focus
+    // back if it leaves. So focus never goes to a dialog's buttons: our
+    // stand-in field takes it, the keyboard stays up, and taps on the buttons
+    // still work. A dialog's own text box is focused as usual. When the
+    // dialog closes, focus goes back to where you were typing.
+    const DIALOG = '.monaco-dialog-box, .monaco-dialog-modal-block';
+    const dialogHold = (el) => cfg.kbLock === 'open' && el && el.closest && !isEditable(el) && !inOwnUi(el) && !!el.closest(DIALOG);
+    let dialogWatch = 0;
+    function keepUpInDialog() {
+      trace('keepUpInDialog');
+      if (document.activeElement !== catcher) origFocus.call(keyboardCatcher(), { preventScroll: true });
+      watchDialog();
+    }
+    function watchDialog() {
+      clearInterval(dialogWatch);
+      dialogWatch = setInterval(() => {
+        if (document.querySelector('.monaco-dialog-box')) return;
+        clearInterval(dialogWatch);
+        if (cfg.kbLock === 'open' && (document.activeElement === catcher || document.activeElement === document.body)) refocusTyping();
+      }, 250);
+    }
+    document.addEventListener('mousedown', (e) => { if (dialogHold(e.target)) e.preventDefault(); }, true);
+    // Pickers (Go to File, Command Palette, quick picks): tapping a result
+    // moves focus from the search box to the list for an instant before the
+    // file opens, and the phone drops the keyboard. Focus stays in the box;
+    // the tap still picks the result.
+    const PICK_LIST = '.quick-input-widget .monaco-list';
+    const pickHold = (el) => cfg.kbLock === 'open' && el && el.closest && !isEditable(el) && !!el.closest(PICK_LIST) && isEditable(document.activeElement);
+    document.addEventListener('mousedown', (e) => { if (pickHold(e.target)) { trace('kept focus in picker box'); e.preventDefault(); } }, true);
+    document.addEventListener('focusin', (e) => { if (dialogHold(e.target)) keepUpInDialog(); }, true);
+    // 1. Thumbcode moving focus itself (a tapped list row, tab, view): skipped.
     HTMLElement.prototype.focus = function (opts) {
+      if (dialogHold(this)) { keepUpInDialog(); return undefined; }
+      if (pickHold(this)) { trace('held focus() to picker list'); return undefined; }
       if (hold(this)) {
+        trace('held focus() to', tlbl(this));
         if (!isEditable(document.activeElement)) { refocusTyping(); setTimeout(refocusTyping, 0); requestAnimationFrame(refocusTyping); }
         return undefined;
       }
@@ -588,7 +730,7 @@
     // 2. The browser focusing what was tapped or clicked: prevented. The tap
     //    or click itself still happens.
     document.addEventListener('mousedown', (e) => { if (hold(e.target)) e.preventDefault(); }, true);
-    // 3. Focus dropping into nothing (VS Code reloading the editor when a
+    // 3. Focus dropping into nothing (Thumbcode reloading the editor when a
     //    file opens, a text box going away): caught the same instant by our
     //    invisible stand-in field, which keeps the keyboard up, and handed to
     //    the editor once it's back.
@@ -924,14 +1066,20 @@
   // bottom, or where you dragged it), keyboard open or not. The browser shrinks
   // the page while the keyboard is up, so its spot is measured on the full,
   // keyboard-closed height. Only when the keyboard + key bar would cover it does
-  // it move up, just far enough to sit above them (and VS Code's status bar).
+  // it move up, just far enough to sit above them (and Thumbcode's status bar).
   const KB_DEFAULT_BOTTOM = 92;
   let fullH = 0;
   let fullOrient = null;
   function fullHeight() {
     const o = screen.orientation ? screen.orientation.type : window.orientation;
     if (o !== fullOrient) { fullOrient = o; fullH = 0; }
-    if (!kbOpen || !fullH) fullH = realInnerHeight();
+    // Re-measured while the keyboard is down, but a keyboard-sized drop (the
+    // keyboard closing and reopening for a moment) is ignored unless it lasts:
+    // otherwise every flicker would remember a shorter screen and push the
+    // ⌨ and ☰ buttons further up.
+    const h = realInnerHeight();
+    if (!fullH || (!kbOpen && (h >= fullH - 150 || (noFieldSince && Date.now() - noFieldSince > 1500)))) fullH = h;
+    else if (h > fullH) fullH = h;
     return fullH;
   }
   // ☰ button: where you dragged it (kept on screen), else the CSS default
@@ -1022,7 +1170,7 @@
     const next = show ? bar.offsetHeight : 0;
     if (next !== reserved) { reserved = next; relayout(); }
     layoutPhone();
-    // iOS scrolls the page to reveal the caret; VS Code expects scrollTop 0.
+    // iOS scrolls the page to reveal the caret; Thumbcode expects scrollTop 0.
     if (document.scrollingElement && document.scrollingElement.scrollTop) document.scrollingElement.scrollTop = 0;
   }
 
@@ -1034,17 +1182,17 @@
   // step per notch; plain scrolling still scrolls). Off with the "Zoom the
   // editor" switch in Mobile Settings or ☰ → Editor Zoom.
   //
-  // The zoom is VS Code's own editor font zoom (editor.action.fontZoomIn /
+  // The zoom is Thumbcode's own editor font zoom (editor.action.fontZoomIn /
   // Out / Reset, bound by the built-in Thumbcode extension to
   // Ctrl+Alt+Shift+9 / 8 / 0, sent to the status bar so nothing is typed):
   // 10% of the font size per step, for all editors. Nothing is scaled with
-  // CSS, so VS Code's layout stays right. ☰ → Reset Zoom goes back to normal.
+  // CSS, so Thumbcode's layout stays right. ☰ → Reset Zoom goes back to normal.
   const STEP = Math.log(1.1); // one zoom step ≈ 10%
 
   const editorLines = (ed) => (ed || document.querySelector('.part.editor .editor-group-container.active .monaco-editor') ||
     document.querySelector('.part.editor .monaco-editor'))?.querySelector('.view-lines');
   const editorFontPx = (el) => (el ? parseFloat(getComputedStyle(el).fontSize) || 0 : 0);
-  // On the editor's visible area: VS Code keeps overlays (hovers, widgets)
+  // On the editor's visible area: Thumbcode keeps overlays (hovers, widgets)
   // inside the editor element that can sit over the status bar or panel, so
   // the points must also be inside the editor's own rectangle.
   const editorAt = (t, pts) => {
@@ -1060,9 +1208,9 @@
   const zoomReset = () => wbCombo('ctrl+alt+shift+0');
 
   function setupEditorZoom() {
-    // Touch pinch. Its moves are stopped before VS Code sees them (it would
+    // Touch pinch. Its moves are stopped before Thumbcode sees them (it would
     // scroll with two fingers), and the browser's page zoom is blocked.
-    // Zooming makes VS Code redraw its lines, which can remove the element
+    // Zooming makes Thumbcode redraw its lines, which can remove the element
     // the fingers started on; touch events keep going to that element and
     // then no longer reach the document. So they are also caught on the
     // element itself, and each event is handled once.
@@ -1090,7 +1238,7 @@
       pc.el.removeEventListener('touchend', onEnd);
       pc.el.removeEventListener('touchcancel', onEnd);
       if (!pc.done) return;
-      // The font updates on VS Code's next layout: check a moment later.
+      // The font updates on Thumbcode's next layout: check a moment later.
       setTimeout(() => {
         if (editorFontPx(editorLines(pc.ed)) === pc.px) toast('Zoom did not respond: is the built-in Thumbcode extension enabled?');
       }, 250);
@@ -1190,16 +1338,17 @@
       ['Editor Zoom', '⇲', toggleEditorZoom],
       ['Import…', '⇩', () => openImport()],
       ['Updates…', '⟳', () => openSettings('updates')],
-      ['Uninstall…', '⏏', () => openSettings('uninstall')],
     ]],
   ];
 
   function closeSheet() {
+    trace('closeSheet');
     const s = document.getElementById('tc-sheet-wrap');
     if (s) s.remove();
   }
 
   function openMenu() {
+    trace('openMenu');
     closeSheet();
     const wrap = h('div', { id: 'tc-sheet-wrap', class: 'tc-ui' });
     const backdrop = keepFocus(h('div', { class: 'pk-backdrop', onclick: closeSheet }));
@@ -1264,8 +1413,8 @@
           h('label', { class: 'pk-field' }, 'Key height', size),
           arrowsL, repL, hapL, gesL, zoomL,
           h('div', { class: 'pk-section' }, 'Layout'),
-          h('label', { class: 'pk-field' }, 'VS Code layout', layoutSel),
-          h('p', { class: 'pk-help' }, 'The phone layout uses touch-friendly VS Code defaults on this device only (activity bar on top, no minimap, word wrap, bigger scrollbars, …). Anything in your settings.json still wins, and other devices keep the normal desktop layout. The ☰ button at the top left opens Explorer, Search, Git, Extensions and the other views as a full-screen drawer.'),
+          h('label', { class: 'pk-field' }, 'Thumbcode layout', layoutSel),
+          h('p', { class: 'pk-help' }, 'The phone layout uses touch-friendly Thumbcode defaults on this device only (activity bar on top, no minimap, word wrap, bigger scrollbars, …). Anything in your settings.json still wins, and other devices keep the normal desktop layout. The ☰ button at the top left opens Explorer, Search, Git, Extensions and the other views as a full-screen drawer.'),
           h('div', { class: 'pk-section' }, 'Updates'),
           updateBox,
           h('div', { class: 'pk-section' }, 'Import'),
@@ -1309,7 +1458,7 @@
     }
     box.textContent = '';
     box.append(h('p', { class: 'pk-help' },
-      `Thumbcode ${info.version || ''} · VS Code ${info.vscode || '?'}`), h('p', { class: 'pk-help' }, `App: ${info.app}`), h('p', { class: 'pk-help' }, `Your data: ${info.data}`));
+      `Thumbcode ${info.version || ''} · Thumbcode editor ${info.editor || '?'}`), h('p', { class: 'pk-help' }, `App: ${info.app}`), h('p', { class: 'pk-help' }, `Your data: ${info.data}`));
     if (!info.installed) {
       box.append(h('p', { class: 'pk-help' }, 'Running from a source folder (npm start), so there is nothing to uninstall here. Stop it and delete the folder to remove it.'));
       return;
@@ -1356,11 +1505,11 @@
     let u;
     try { u = await api('api/update'); } catch (e) { box.textContent = 'Could not load: ' + e.message; return; }
     box.textContent = '';
-    const status = u.pinned ? `pinned to ${u.pinned} (THUMBCODE_VSCODE_VERSION)`
-      : u.available ? `VS Code ${u.latest} is available`
+    const status = u.pinned ? `pinned to ${u.pinned} (THUMBCODE_EDITOR_VERSION)`
+      : u.available ? `Thumbcode editor ${u.latest} is available`
         : u.latest ? 'up to date' : u.error ? `could not check: ${u.error}` : 'not checked yet';
     const pcStatus = u.appAvailable ? `${u.appLatest} is available` : u.appLatest ? 'up to date' : 'no release info';
-    box.append(h('p', {}, h('b', {}, `VS Code ${u.current || '?'}`), ` · ${status}`),
+    box.append(h('p', {}, h('b', {}, `Thumbcode editor ${u.current || '?'}`), ` · ${status}`),
       h('p', {}, h('b', {}, `Thumbcode ${u.appVersion || '?'}`), ` · ${pcStatus}`,
         u.appAvailable && u.appUrl ? ' · ' : '', u.appAvailable && u.appUrl ? h('a', { href: u.appUrl, target: '_blank', rel: 'noopener' }, 'what\'s new') : ''),
       h('p', { class: 'pk-help' }, `Checked ${ago(u.checkedAt)}. Sources: github.com/gitpod-io/openvscode-server and the Thumbcode releases.`));
@@ -1372,20 +1521,20 @@
       box.append(row, h('p', { class: 'pk-help' }, `${u.available || u.appAvailable ? 'To update' : 'Updates come with'} ${u.updateVia}`));
       return;
     }
-    if (u.available) row.append(h('button', { class: 'pk-btn', onclick: () => startUpdate('vscode', box) }, `Update to ${u.latest}`));
+    if (u.available) row.append(h('button', { class: 'pk-btn', onclick: () => startUpdate('editor', box) }, `Update to ${u.latest}`));
     if (u.installed) row.append(h('button', { class: u.appAvailable ? 'pk-btn' : 'pk-btn pk-ghost', onclick: () => startUpdate('thumbcode', box) }, u.appAvailable ? `Update Thumbcode to ${u.appLatest}` : 'Reinstall Thumbcode'));
     else if (u.appAvailable) box.append(h('p', { class: 'pk-help' }, 'This copy runs from a source folder: update it with git pull, then restart (or install a release with install.sh).'));
     const auto = h('input', { type: 'checkbox', checked: u.autoUpdate, disabled: u.autoUpdateFromEnv || !!u.pinned });
-    auto.addEventListener('change', async () => { try { await api('api/update/auto', { on: auto.checked }); toast(auto.checked ? 'VS Code updates itself when Thumbcode starts' : 'Automatic updates off'); } catch (e) { toast(e.message); } });
+    auto.addEventListener('change', async () => { try { await api('api/update/auto', { on: auto.checked }); toast(auto.checked ? 'The editor updates itself when Thumbcode starts' : 'Automatic updates off'); } catch (e) { toast(e.message); } });
     box.append(row,
-      h('label', { class: 'pk-check pk-nowrap' }, auto, h('span', {}, 'Update VS Code automatically when Thumbcode starts')),
-      h('p', { class: 'pk-help' }, 'Updating restarts VS Code: terminals restart, open files and unsaved changes are kept by the page, which then asks you to reload. Extensions update themselves from Open VSX.' + (u.autoUpdateFromEnv ? ' (Automatic updates are set by THUMBCODE_AUTO_UPDATE.)' : '')),
+      h('label', { class: 'pk-check pk-nowrap' }, auto, h('span', {}, 'Update the editor automatically when Thumbcode starts')),
+      h('p', { class: 'pk-help' }, 'Updating restarts the editor: terminals restart, open files and unsaved changes are kept by the page, which then asks you to reload. Extensions update themselves from Open VSX.' + (u.autoUpdateFromEnv ? ' (Automatic updates are set by THUMBCODE_AUTO_UPDATE.)' : '')),
       logBox);
     if (u.job && u.job.running) followUpdate(box, logBox);
   }
 
   async function startUpdate(target, box) {
-    if (target === 'vscode' && !confirm('Update VS Code now? It restarts; your terminals restart too.')) return;
+    if (target === 'editor' && !confirm('Update the Thumbcode editor now? It restarts; your terminals restart too.')) return;
     if (target === 'thumbcode' && !confirm('Update Thumbcode now? It stops and starts again; terminals restart.')) return;
     try { await api('api/update', { target }); } catch (e) { return toast('Update failed: ' + e.message); }
     const logBox = box.querySelector('.pk-log');
@@ -1401,15 +1550,15 @@
       logBox.textContent = (j.log || []).join('\n'); logBox.scrollTop = logBox.scrollHeight;
       if (j.running) return;
       clearInterval(t);
-      if (j.ok && j.target === 'vscode') {
-        reloadBanner(`Updated to VS Code ${u.current}. Reload to use it.`);
+      if (j.ok && j.target === 'editor') {
+        reloadBanner(`Updated to editor ${u.current}. Reload to use it.`);
         logBox.after(h('button', { class: 'pk-btn', onclick: () => location.reload() }, 'Reload now'));
       } else if (!j.ok) toast('Update did not finish; see the log');
-      if (box.isConnected && !(j.ok && j.target === 'vscode')) setTimeout(() => loadUpdates(box), 1500);
+      if (box.isConnected && !(j.ok && j.target === 'editor')) setTimeout(() => loadUpdates(box), 1500);
     }, 1500);
   }
 
-  // Once per version: a banner when a newer VS Code is out. And when the
+  // Once per version: a banner when a newer editor is out. And when the
   // server switched versions under this page, a reload is needed.
   function watchUpdates() {
     let loaded = '';
@@ -1417,17 +1566,17 @@
       let hz; try { hz = await (await fetch(BASE + 'health', { credentials: 'same-origin' })).json(); } catch { return; }
       if (!hz.version) return;
       if (!loaded) loaded = hz.version;
-      else if (hz.version !== loaded && !document.getElementById('pk-banner')) reloadBanner(`VS Code was updated to ${hz.version}. Reload to use it.`);
+      else if (hz.version !== loaded && !document.getElementById('pk-banner')) reloadBanner(`The editor was updated to ${hz.version}. Reload to use it.`);
     };
     tick(); setInterval(tick, 60000);
     setTimeout(async () => {
       let u; try { u = await api('api/update'); } catch { return; }
-      // A Thumbcode release brings its own tested VS Code, so it wins.
+      // A Thumbcode release brings its own tested editor, so it wins.
       const pc = u.appAvailable;
       const key = pc ? 'thumbcode-' + u.appLatest : u.latest;
       if (!(pc || u.available) || localStorage.getItem('pk-update-seen') === key || document.getElementById('pk-banner')) return;
       const b = h('div', { id: 'pk-banner', class: 'tc-ui' },
-        h('span', {}, pc ? `Thumbcode ${u.appLatest} is available (you have ${u.appVersion}).` : `VS Code ${u.latest} is available (you have ${u.current}).`),
+        h('span', {}, pc ? `Thumbcode ${u.appLatest} is available (you have ${u.appVersion}).` : `Thumbcode editor ${u.latest} is available (you have ${u.current}).`),
         h('button', { class: 'pk-btn', onclick: () => { b.remove(); openSettings('updates'); } }, 'Update…'),
         h('button', { class: 'pk-btn pk-ghost', onclick: () => { localStorage.setItem('pk-update-seen', key); b.remove(); } }, 'Later'));
       document.body.append(keepFocus(b));
@@ -1487,7 +1636,7 @@
         h('div', { class: 'pk-modal-head' }, h('b', {}, opt.first ? 'Import your editor setup?' : 'Import from another editor'),
           h('button', { class: 'pk-btn pk-ghost', onclick: close }, '✕')),
         h('div', { class: 'pk-modal-body' },
-          h('p', { class: 'pk-help' }, 'Copies settings, keybindings, snippets and extensions into Thumbcode. The other editor is not changed. A setting you already have here keeps your value. Extensions built for another CPU or a newer VS Code are installed from Open VSX instead.'),
+          h('p', { class: 'pk-help' }, 'Copies settings, keybindings, snippets and extensions into Thumbcode. The other editor is not changed. A setting you already have here keeps your value. Extensions built for another CPU or for a newer editor are installed from Open VSX instead.'),
           h('div', { class: 'pk-section' }, 'From'), list,
           h('details', {}, h('summary', {}, 'Another folder…'),
             h('div', { class: 'pk-row' }, other, h('button', {
@@ -1547,8 +1696,8 @@
   /* Gestures                                                          */
   /* ================================================================ */
 
-  // Swipe a VS Code notification (pop-up or a row in the notifications list)
-  // sideways to dismiss it, like on Android. Uses VS Code's own clear button.
+  // Swipe a Thumbcode notification (pop-up or a row in the notifications list)
+  // sideways to dismiss it, like on Android. Uses Thumbcode's own clear button.
   const NOTIF = '.notifications-toasts .notification-toast-container, .notifications-center .monaco-list-row';
   function setupNotificationSwipe() {
     let sw = null;
@@ -1616,9 +1765,9 @@
   /* ================================================================ */
 
   // The editor is the home screen. Two drawers slide over it:
-  //   left  (☰)  = VS Code's side bar: Explorer, Search, Git, Extensions…
-  //   right      = VS Code's secondary side bar: Chat / agents
-  // VS Code's own layout toggles (top right of the title bar) open them too.
+  //   left  (☰)  = Thumbcode's side bar: Explorer, Search, Git, Extensions…
+  //   right      = Thumbcode's secondary side bar: Chat / agents
+  // Thumbcode's own layout toggles (top right of the title bar) open them too.
   // Only one is open at a time.
   let burger = null;
   let userDrawer = false;
@@ -1630,6 +1779,7 @@
 
   // which: 'left', 'right' or null (both closed, the editor shows)
   function setDrawer(which) {
+    trace('setDrawer', which, 'sidebarOpen', sidebarOpen());
     if (sidebarOpen() !== (which === 'left')) wbCombo('mod+b');
     if (auxOpen() !== (which === 'right')) wbCombo('ctrl+alt+b');
     setTimeout(layoutPhone, 120);
@@ -1637,9 +1787,9 @@
   function toggleDrawer() { buzz(); setDrawer(sidebarOpen() ? null : 'left'); }
   function toggleAgents() { buzz(); if (isPhone()) setDrawer(auxOpen() ? null : 'right'); else wbCombo('ctrl+alt+b'); }
 
-  // VS Code's own application menu (File, Edit, …): its button is tucked away in
+  // Thumbcode's own application menu (File, Edit, …): its button is tucked away in
   // the phone layout, so this opens it from the quick-actions sheet.
-  // VS Code's application menu (File, Edit, Selection, View, …). In the phone
+  // Thumbcode's application menu (File, Edit, Selection, View, …). In the phone
   // layout its ≡ button sits at the top of the drawer, so open the drawer first.
   async function openAppMenu() {
     const find = () => [...document.querySelectorAll('.monaco-workbench .menubar .menubar-menu-button')].find((e) => e.offsetWidth > 0);
@@ -1656,7 +1806,7 @@
   }
 
   // The side bar is drawn as a full-screen drawer between the title bar and
-  // the status bar; VS Code itself still decides what is in it.
+  // the status bar; Thumbcode itself still decides what is in it.
   function layoutPhone() {
     if (!burger) return;
     const phone = isPhone();
@@ -1678,7 +1828,7 @@
   }
 
   /* Webviews in the drawers (Claude Code, and any extension panel that is a
-   * webview view). VS Code doesn't put a webview inside its view: it keeps the
+   * webview view). Thumbcode doesn't put a webview inside its view: it keeps the
    * page in a separate layer on top of the workbench and moves that layer over
    * the view's slot. On a phone the drawers are raised above the editor
    * (z-index 40), which put them above that layer too: the panel looked empty.
@@ -1704,7 +1854,7 @@
   /* One editor at a time on phones: no side-by-side split. Splits can still
    * happen (Ctrl+\\, "Open to the Side", Markdown preview, an extension opening
    * a diff beside your file, a layout restored from the PC), so whenever the
-   * editor area has more than one group, VS Code's own "Join All Editor Groups"
+   * editor area has more than one group, Thumbcode's own "Join All Editor Groups"
    * puts everything back into one group, as tabs. Wider screens are untouched. */
   let merging = false;
   let mergeTimer = null;
@@ -1728,7 +1878,7 @@
     waitFor(() => wb() && document.querySelector('.monaco-workbench .part.editor'), 30000).then(() => {
       const loadedAt = Date.now();
       let was = { left: sidebarOpen(), right: auxOpen() };
-      // Start on the editor: VS Code restores the side bars (and opens Chat
+      // Start on the editor: Thumbcode restores the side bars (and opens Chat
       // by default) as it starts up, so close them for the first few seconds.
       const home = () => { if (isPhone() && (sidebarOpen() || auxOpen())) setDrawer(null); };
       home();
@@ -1756,7 +1906,7 @@
           const l = f.parentElement;
           if (!watched.has(l)) { watched.add(l); watchLayers.observe(l, { attributes: true, attributeFilter: ['style'] }); }
         }
-        raiseDrawerWebviews(); // also catches layers VS Code positioned before we watched them
+        raiseDrawerWebviews(); // also catches layers Thumbcode positioned before we watched them
       }, 1000);
       raiseDrawerWebviews();
       const editorPart = document.querySelector('.monaco-workbench .part.editor');
@@ -1764,7 +1914,7 @@
       scheduleMerge(1500); // a split layout restored from last time
     });
     // Once the person opens a drawer, startup no longer closes them.
-    // (☰, or VS Code's layout toggles at the top right of the title bar)
+    // (☰, or Thumbcode's layout toggles at the top right of the title bar)
     document.addEventListener('pointerdown', (e) => {
       if (e.target === burger || (e.target.closest && e.target.closest('.monaco-workbench .titlebar .titlebar-right'))) userDrawer = true;
     }, true);
@@ -1772,7 +1922,7 @@
     document.addEventListener('pointerup', (e) => {
       if (e.target.closest && e.target.closest('.monaco-workbench .part.sidebar')) sidebarTapAt = Date.now();
     }, true);
-    // (VS Code replaces the <title> element, so watch the whole <head>.)
+    // (Thumbcode replaces the <title> element, so watch the whole <head>.)
     let lastTitle = document.title;
     new MutationObserver(() => {
       if (document.title === lastTitle) return;
@@ -1780,7 +1930,7 @@
       if (isPhone() && sidebarOpen() && Date.now() - sidebarTapAt < 1500) { sidebarTapAt = 0; setTimeout(() => sidebarOpen() && wbCombo('mod+b'), 80); }
     }).observe(document.head, { childList: true, characterData: true, subtree: true });
     // Reactive: follow the screen width live (rotation, split screen, resizing
-    // a desktop window). The drawer switches at once; VS Code's phone defaults
+    // a desktop window). The drawer switches at once; Thumbcode's phone defaults
     // need a reload, which a banner offers.
     PHONE_MQ.addEventListener('change', () => {
       document.documentElement.classList.toggle('pk-phone', wantPhone());
@@ -1810,7 +1960,7 @@
   // markdown extension binds the same keys ("Open Preview") and wins the tie,
   // so take the key first whenever Thumbcode's "Preview in This Tab" (or, in
   // the preview, "Show Source in This Tab") button is showing for the active
-  // editor. Keys pressed inside the preview arrive here re-sent by VS Code.
+  // editor. Keys pressed inside the preview arrive here re-sent by Thumbcode.
   function setupMarkdownKey() {
     window.addEventListener('keydown', (e) => {
       if (!(e.ctrlKey || e.metaKey) || !e.shiftKey || e.altKey || e.code !== 'KeyV') return;
@@ -1838,7 +1988,7 @@
 
   /* ✕ for popups. Phones have no Esc key, and extensions' pop-ups (pickers,
    * input boxes, menus, hovers…) aren't made for touch. Whenever one is open,
-   * a ✕ sits on its top-right corner; tapping it sends Esc, which is how VS Code
+   * a ✕ sits on its top-right corner; tapping it sends Esc, which is how Thumbcode
    * closes all of them. (Dialogs, notifications, find and peek already have one.) */
   const POPUPS = [
     '.quick-input-widget',                       // command palette, extension pickers & input boxes
@@ -1887,7 +2037,7 @@
       sendKey({ key: 'Escape' }, el);
       setTimeout(() => {
         if (!visible(t)) return later();
-        // still open (e.g. a mouse hover): tell VS Code the pointer left it
+        // still open (e.g. a mouse hover): tell Thumbcode the pointer left it
         t.dispatchEvent(new MouseEvent('mouseleave', { bubbles: false }));
         document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, bubbles: true }));
         later();
@@ -1914,7 +2064,7 @@
   }
   function setupWebviewWorker() {
     registerWebviewWorker(SCRIPT && SCRIPT.dataset.swVersion, 'vscode-resource.vscode-cdn.net', location.host);
-    // Learn the exact parameters from real webview frames (future VS Code versions).
+    // Learn the exact parameters from real webview frames (future editor versions).
     new MutationObserver((muts) => {
       for (const m of muts) for (const n of m.addedNodes) {
         const frames = n.tagName === 'IFRAME' ? [n] : (n.querySelectorAll ? n.querySelectorAll('iframe.webview') : []);
@@ -1943,7 +2093,7 @@
         loginBanner = true;
         reloadBanner('Your login has expired, so webviews and downloads fail.', 'Sign in again');
       }
-    } catch { /* offline: VS Code shows its own reconnect UI */ }
+    } catch { /* offline: Thumbcode shows its own reconnect UI */ }
   }
 
   function reloadBanner(text, action = 'Reload') {
@@ -1966,7 +2116,7 @@
     setupPhone();
     setInterval(checkLogin, 120000);
     document.addEventListener('visibilitychange', () => setTimeout(checkLogin, 500));
-    // VS Code reports a failed webview load in a notification: check right away.
+    // Thumbcode reports a failed webview load in a notification: check right away.
     waitFor(() => document.querySelector('.monaco-workbench .notifications-toasts'), 30000).then((n) => {
       if (n) new MutationObserver(() => { if (/Error loading webview|service worker/i.test(n.textContent)) checkLogin(); })
         .observe(n, { childList: true, subtree: true });

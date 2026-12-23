@@ -1,7 +1,7 @@
 'use strict';
-// Thumbcode's built-in extension. server.js copies it into the bundled VS
-// Code's extensions/ folder on every start, so it can't be uninstalled and
-// survives `npm run update-vscode`.
+// Thumbcode's built-in extension. server.js copies it into the bundled
+// editor's extensions/ folder on every start, so it can't be uninstalled and
+// survives `npm run update-editor`.
 //
 // - Markdown "Preview in This Tab" / "Show Source in This Tab" buttons in the
 //   editor title (thumbcode.markdownPreviewInSameTab, on by default on phones)
@@ -13,7 +13,7 @@
 
 const vscode = require('vscode');
 
-// Thumbcode passes its own address in the environment (see startVSCode).
+// Thumbcode passes its own address in the environment (see startEditor).
 const BASE = (process.env.THUMBCODE_INTERNAL_URL || '').replace(/\/$/, '') + '/__thumbcode/';
 
 async function api(p, body) {
@@ -93,29 +93,29 @@ async function checkForUpdates(output) {
   const pcNote = u.appAvailable ? ` Thumbcode ${u.appLatest} is out (you have ${u.appVersion}).` : '';
   if (u.updateVia) {
     vscode.window.showInformationMessage((u.available
-      ? `VS Code ${u.latest} is available (you have ${u.current}).`
-      : `VS Code ${u.current} is up to date.`) + pcNote + ` Updates come with ${u.updateVia}.`);
+      ? `Thumbcode editor ${u.latest} is available (you have ${u.current}).`
+      : `Thumbcode editor ${u.current} is up to date.`) + pcNote + ` Updates come with ${u.updateVia}.`);
     return;
   }
   const items = [];
   if (u.installed && u.appAvailable) items.push(`Update Thumbcode to ${u.appLatest}`);
-  if (u.available) items.push(`Update VS Code to ${u.latest}`);
+  if (u.available) items.push(`Update Thumbcode editor to ${u.latest}`);
   if (u.installed && !u.appAvailable) items.push('Reinstall Thumbcode');
   items.push(u.autoUpdate ? 'Turn Off Automatic Updates' : 'Update Automatically on Start');
-  const msg = (u.pinned ? `VS Code ${u.current} is pinned (THUMBCODE_VSCODE_VERSION).`
-    : u.available ? `VS Code ${u.latest} is available (you have ${u.current}). Updating restarts VS Code; terminals restart.`
-      : u.error ? `Could not check for updates: ${u.error}` : `VS Code ${u.current} is up to date.`) + pcNote;
+  const msg = (u.pinned ? `Thumbcode editor ${u.current} is pinned (THUMBCODE_EDITOR_VERSION).`
+    : u.available ? `Thumbcode editor ${u.latest} is available (you have ${u.current}). Updating restarts Thumbcode; terminals restart.`
+      : u.error ? `Could not check for updates: ${u.error}` : `Thumbcode editor ${u.current} is up to date.`) + pcNote;
   const act = await vscode.window.showInformationMessage(msg, ...items);
   if (!act) return;
   if (act.startsWith('Turn Off') || act.startsWith('Update Automatically')) {
     const r = await api('api/update/auto', { on: !u.autoUpdate });
-    vscode.window.showInformationMessage(r.autoUpdate ? 'VS Code now updates itself when Thumbcode starts.' : 'Automatic updates are off.');
+    vscode.window.showInformationMessage(r.autoUpdate ? 'The Thumbcode editor now updates itself when Thumbcode starts.' : 'Automatic updates are off.');
     return;
   }
-  const target = act.includes('Thumbcode') ? 'thumbcode' : 'vscode';
+  const target = act.includes('editor') ? 'editor' : 'thumbcode';
   await api('api/update', { target });
   output.clear(); output.show(true);
-  // VS Code (this extension host too) restarts during the update; the page
+  // The editor (this extension host too) restarts during the update; the page
   // then reconnects and offers a reload, so just stream the log until then.
   let shown = 0;
   for (let i = 0; i < 900; i++) {
@@ -131,7 +131,7 @@ async function checkForUpdates(output) {
 }
 
 // Markdown: switch the current tab between source and preview, in place.
-// The preview is VS Code's own (the markdown extension's custom editor), so
+// The preview is the editor's own (the markdown extension's custom editor), so
 // scrolling sync, links and the security settings all work as usual.
 const MD_PREVIEW = 'vscode.markdown.preview.editor';
 async function markdownInPlace(toPreview) {
@@ -157,12 +157,12 @@ function activate(context) {
   const output = vscode.window.createOutputChannel('Thumbcode Import');
   const updOut = vscode.window.createOutputChannel('Thumbcode');
   context.subscriptions.push(updOut, vscode.commands.registerCommand('thumbcode.update', async () => {
-    if (!process.env.THUMBCODE_INTERNAL_URL) return vscode.window.showErrorMessage('Thumbcode: this VS Code was not started by Thumbcode.');
+    if (!process.env.THUMBCODE_INTERNAL_URL) return vscode.window.showErrorMessage('Thumbcode: this Thumbcode editor was not started by Thumbcode.');
     try { await checkForUpdates(updOut); } catch (e) { vscode.window.showErrorMessage('Thumbcode update: ' + e.message); }
   }));
   context.subscriptions.push(output, vscode.commands.registerCommand('thumbcode.import', async () => {
     if (!process.env.THUMBCODE_INTERNAL_URL) {
-      vscode.window.showErrorMessage('Thumbcode: this VS Code was not started by Thumbcode.');
+      vscode.window.showErrorMessage('Thumbcode: this Thumbcode editor was not started by Thumbcode.');
       return;
     }
     try { await runImport(output); } catch (e) { vscode.window.showErrorMessage('Thumbcode import: ' + e.message); }

@@ -10,7 +10,7 @@
 // - keybindings: entries not already present are appended (backup the same way).
 // - snippets, user tasks.json, mcp.json, prompts: files you don't have are copied.
 // - extensions: each one is copied if it runs here (same CPU/OS build, needs
-//   this VS Code version or older); otherwise the right build is installed from
+//   this editor version or older); otherwise the right build is installed from
 //   the extension marketplace (Open VSX). Ones already installed are skipped.
 
 const fs = require('fs');
@@ -92,7 +92,7 @@ function candidates(ownDataDir) {
   for (const other of ['thumbcode', 'thumbcode-dev']) {
     const d = path.join(xdgData, other);
     if (path.resolve(d) !== path.resolve(ownDataDir)) {
-      list.push([other, other === 'thumbcode' ? 'Thumbcode' : 'Thumbcode (dev)', path.join(d, 'vscode', 'data', 'User'), path.join(d, 'extensions')]);
+      list.push([other, other === 'thumbcode' ? 'Thumbcode' : 'Thumbcode (dev)', path.join(d, 'editor', 'data', 'User'), path.join(d, 'extensions')]);
     }
   }
   return list;
@@ -120,7 +120,7 @@ function cmpVersion(a, b) {
 }
 
 // Installed extensions of a folder: from its extensions.json if there is one
-// (VS Code's list of what's installed), else from the folders themselves.
+// (the editor's list of what's installed), else from the folders themselves.
 function listExtensions(dir) {
   if (!dir || !fs.existsSync(dir)) return [];
   const byId = new Map();
@@ -199,12 +199,12 @@ function targetPlatform() {
 }
 
 // Will a copied extension run here? Same build (universal or ours) and an
-// engine requirement this VS Code meets.
-function runsHere(e, vscodeVersion) {
+// engine requirement this editor meets.
+function runsHere(e, editorVersion) {
   const tp = e.meta.targetPlatform;
   if (tp && !['universal', 'undefined', 'web', targetPlatform()].includes(tp)) return 'built for ' + tp;
   const m = /(\d+)\.(\d+)\.(\d+)/.exec(e.engine);
-  if (m && e.engine.trim() !== '*' && cmpVersion(m[0], vscodeVersion) > 0) return `needs VS Code ${m[0]}`;
+  if (m && e.engine.trim() !== '*' && cmpVersion(m[0], editorVersion) > 0) return `needs Thumbcode editor ${m[0]}`;
   return '';
 }
 
@@ -255,11 +255,11 @@ function copyMissing(src, dst, files, what, log) {
   if (n) log(`${what}: copied ${n}`);
 }
 
-function runInstall(vscodeBin, args, onLine) {
+function runInstall(editorBin, args, onLine) {
   return new Promise((resolve) => {
     const env = {};
     for (const [k, v] of Object.entries(process.env)) if (!/^(VSCODE_|CODE_SERVER_|ELECTRON_)/.test(k)) env[k] = v;
-    const p = spawn(vscodeBin, args, { env, stdio: ['ignore', 'pipe', 'pipe'] });
+    const p = spawn(editorBin, args, { env, stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '';
     const take = (b) => { out += b; };
     p.stdout.on('data', take); p.stderr.on('data', take);
@@ -279,7 +279,7 @@ async function importExtensions(src, opts, log) {
   for (const e of theirs) {
     const have = mine.get(e.id);
     if (have && cmpVersion(have.version, e.version) >= 0) { skipped++; continue; }
-    const why = runsHere(e, opts.vscodeVersion);
+    const why = runsHere(e, opts.editorVersion);
     if (why) { fromStore.push([e, why]); continue; }
     const rel = path.basename(e.folder);
     const to = path.join(opts.extensionsDir, rel);
@@ -291,8 +291,8 @@ async function importExtensions(src, opts, log) {
         await fs.promises.cp(e.folder, tmp, { recursive: true, verbatimSymlinks: true });
         fs.renameSync(tmp, to);
       }
-      // Register it in VS Code's list of installed extensions; without an
-      // entry there VS Code ignores (and later deletes) the folder.
+      // Register it in the editor's list of installed extensions; without an
+      // entry there the editor ignores (and later deletes) the folder.
       const index = (fs.existsSync(indexFile) && readJsonc(indexFile)) || [];
       const meta = Object.assign({}, e.meta, { installedTimestamp: Date.now() });
       delete meta.id; delete meta.publisherId; // marketplace ids from another marketplace
@@ -310,16 +310,16 @@ async function importExtensions(src, opts, log) {
   const failed = [];
   for (const [e, why] of fromStore) {
     log(`extension ${e.id}: ${why}, installing from the marketplace…`);
-    const r = await runInstall(opts.vscodeBin, ['--server-data-dir', opts.serverDataDir, '--extensions-dir', opts.extensionsDir, '--install-extension', e.id], () => {});
+    const r = await runInstall(opts.editorBin, ['--server-data-dir', opts.serverDataDir, '--extensions-dir', opts.extensionsDir, '--install-extension', e.id], () => {});
     const msg = (r.out.split('\n').map((l) => l.trim()).filter((l) => /success|already|not found|error|fail|incompatible/i.test(l)).pop() || '').slice(0, 200);
     log(`extension ${e.id}: ${r.ok ? 'installed' : 'not installed'}${msg ? ' (' + msg + ')' : ''}`);
     if (r.ok) installed++; else failed.push(e.id);
   }
   log(`extensions: ${copied} copied, ${installed} installed from the marketplace, ${skipped} already here` +
-    (failed.length ? `; not available for this VS Code: ${failed.join(', ')}` : ''));
+    (failed.length ? `; not available for this editor: ${failed.join(', ')}` : ''));
 }
 
-// opts: { userDir, extensionsDir, serverDataDir, vscodeBin, vscodeVersion,
+// opts: { userDir, extensionsDir, serverDataDir, editorBin, editorVersion,
 //         settings, keybindings, snippets, extensions } (booleans: what to import)
 async function runImport(src, opts, log = console.log) {
   log(`Importing from ${src.name}`);

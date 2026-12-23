@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Downloads openvscode-server (open-source VS Code server, MIT, by Gitpod).
+# Downloads openvscode-server (open-source Thumbcode editor, MIT, by Gitpod).
 # It ships its own Node.js runtime (<dest>/node), which Thumbcode also runs
 # on, so nothing else needs to be installed. Needs only bash, curl/wget, tar.
 #
-#   scripts/fetch-vscode.sh [dest] [--force]
-#   THUMBCODE_VSCODE_VERSION=v1.109.5 scripts/fetch-vscode.sh     # pin a version
-#   THUMBCODE_ARCH=arm64 scripts/fetch-vscode.sh dest               # another CPU (release builds)
-# Release builds and Docker images use the version in VSCODE_VERSION.
+#   scripts/fetch-editor.sh [dest] [--force]
+#   THUMBCODE_EDITOR_VERSION=v1.109.5 scripts/fetch-editor.sh     # pin a version
+#   THUMBCODE_ARCH=arm64 scripts/fetch-editor.sh dest               # another CPU (release builds)
+# Release builds and Docker images use the version in THUMBCODE_EDITOR_VERSION.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -28,8 +28,8 @@ case "${THUMBCODE_ARCH:-$(uname -m)}" in
   *) echo "unsupported CPU: ${THUMBCODE_ARCH:-$(uname -m)}" >&2; exit 1 ;;
 esac
 
-if [ -n "${THUMBCODE_VSCODE_VERSION:-}" ]; then
-  api="https://api.github.com/repos/gitpod-io/openvscode-server/releases/tags/openvscode-server-${THUMBCODE_VSCODE_VERSION}"
+if [ -n "${THUMBCODE_EDITOR_VERSION:-}" ]; then
+  api="https://api.github.com/repos/gitpod-io/openvscode-server/releases/tags/openvscode-server-${THUMBCODE_EDITOR_VERSION}"
 else
   api="https://api.github.com/repos/gitpod-io/openvscode-server/releases/latest"
 fi

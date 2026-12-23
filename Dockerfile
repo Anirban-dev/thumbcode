@@ -1,8 +1,8 @@
 # syntax=docker/dockerfile:1
-# Thumbcode: standalone mobile-first VS Code, port 41739.
+# Thumbcode: standalone mobile-first Thumbcode, port 41739.
 #
 # Prebuilt images (amd64 + arm64), built by GitHub Actions on every release:
-#   ghcr.io/anirban-dev/thumbcode:latest   slim: VS Code + git, curl, ssh, nano
+#   ghcr.io/anirban-dev/thumbcode:latest   slim: editor + git, curl, ssh, nano
 #   ghcr.io/anirban-dev/thumbcode:full     "fat" dev box: + python3/pip/venv,
 #                                           build-essential, node/npm, ripgrep,
 #                                           jq, vim, htop, sudo
@@ -27,21 +27,21 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /opt/thumbcode
-COPY package.json server.js VSCODE_VERSION LICENSE ./
+COPY package.json server.js THUMBCODE_EDITOR_VERSION LICENSE ./
 COPY scripts ./scripts
 COPY public ./public
 COPY settings ./settings
-COPY vscode-extension ./vscode-extension
+COPY thumbcode-extension ./thumbcode-extension
 
 # Downloads openvscode-server for the image's CPU (x64/arm64/armhf): the
-# version in VSCODE_VERSION, or --build-arg THUMBCODE_VSCODE_VERSION=v1.x.y
+# version in THUMBCODE_EDITOR_VERSION, or --build-arg THUMBCODE_EDITOR_VERSION=v1.x.y
 # CI passes a GitHub token as a build secret (never stored in the image) so
 # the GitHub API lookup isn't rate-limited; local builds work without it.
-ARG THUMBCODE_VSCODE_VERSION=
+ARG THUMBCODE_EDITOR_VERSION=
 RUN --mount=type=secret,id=github_token \
     GITHUB_TOKEN="$(cat /run/secrets/github_token 2>/dev/null || true)" \
-    THUMBCODE_VSCODE_VERSION="${THUMBCODE_VSCODE_VERSION:-$(cat VSCODE_VERSION)}" bash scripts/fetch-vscode.sh \
- && cp -r vscode-extension vendor/openvscode-server/extensions/thumbcode
+    THUMBCODE_EDITOR_VERSION="${THUMBCODE_EDITOR_VERSION:-$(cat THUMBCODE_EDITOR_VERSION)}" bash scripts/fetch-editor.sh \
+ && cp -r thumbcode-extension vendor/openvscode-server/extensions/thumbcode
 # (The app runs as "node" and can't write here, so the built-in extension is
 # put in place now. Updates come from a new image, not from the UI.)
 
@@ -66,7 +66,7 @@ EXPOSE 41739
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s \
   CMD curl -fsS http://127.0.0.1:41739/__thumbcode/health || exit 1
 
-# tini reaps the processes VS Code terminals leave behind; the entrypoint
+# tini reaps the processes editor terminals leave behind; the entrypoint
 # applies PUID/PGID, fixes volume ownership and then drops to "node".
 ENTRYPOINT ["tini", "--", "/opt/thumbcode/scripts/docker-entrypoint.sh"]
 CMD ["/opt/thumbcode/vendor/openvscode-server/node", "server.js"]

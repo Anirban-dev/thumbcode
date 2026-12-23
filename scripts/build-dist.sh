@@ -8,15 +8,15 @@
 #   scripts/build-dist.sh arm64           # just one
 #
 # Output in dist/: thumbcode-linux-<arch>.tar.gz and SHA256SUMS. Each tarball
-# holds one folder, thumbcode/. The VS Code version comes from VSCODE_VERSION
-# (override with THUMBCODE_VSCODE_VERSION). Building for another CPU works: the
+# holds one folder, thumbcode/. The editor version comes from THUMBCODE_EDITOR_VERSION
+# (override with THUMBCODE_EDITOR_VERSION). Building for another CPU works: the
 # webview patch then runs with the node on PATH.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 ARCHES=("$@"); [ ${#ARCHES[@]} -gt 0 ] || ARCHES=(x64 arm64 armhf)
-VSCODE="${THUMBCODE_VSCODE_VERSION:-$(cat VSCODE_VERSION)}"
+EDITOR_VERSION="${THUMBCODE_EDITOR_VERSION:-$(cat THUMBCODE_EDITOR_VERSION)}"
 VERSION="$(grep -o '"version": *"[^"]*"' package.json | head -1 | cut -d'"' -f4)"
 # The files an installed copy has: the same list install.sh uses.
 FILES="$(sed -n 's/^FILES="\(.*\)"$/\1/p' install.sh)"
@@ -24,12 +24,12 @@ FILES="$(sed -n 's/^FILES="\(.*\)"$/\1/p' install.sh)"
 
 mkdir -p dist
 for arch in "${ARCHES[@]}"; do
-  echo "==> thumbcode $VERSION, VS Code $VSCODE, linux-$arch"
+  echo "==> thumbcode $VERSION, Thumbcode editor $EDITOR_VERSION, linux-$arch"
   stage="dist/stage-$arch/thumbcode"
   rm -rf "dist/stage-$arch"; mkdir -p "$stage"
   for f in $FILES; do [ -e "$f" ] && cp -a "$f" "$stage/"; done
-  THUMBCODE_ARCH="$arch" THUMBCODE_VSCODE_VERSION="$VSCODE" bash scripts/fetch-vscode.sh "$stage/vendor/openvscode-server"
-  cp -r vscode-extension "$stage/vendor/openvscode-server/extensions/thumbcode"
+  THUMBCODE_ARCH="$arch" THUMBCODE_EDITOR_VERSION="$EDITOR_VERSION" bash scripts/fetch-editor.sh "$stage/vendor/openvscode-server"
+  cp -r thumbcode-extension "$stage/vendor/openvscode-server/extensions/thumbcode"
   chmod +x "$stage/bin/thumbcode" "$stage/install.sh" "$stage/scripts/"*.sh
   tar -C "dist/stage-$arch" --owner=0 --group=0 -czf "dist/thumbcode-linux-$arch.tar.gz" thumbcode
   rm -rf "dist/stage-$arch"

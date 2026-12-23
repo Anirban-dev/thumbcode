@@ -2,7 +2,7 @@
   "id": "/",
   "name": "Thumbcode",
   "short_name": "Thumbcode",
-  "description": "VS Code on your phone and PC",
+  "description": "Thumbcode on your phone and PC",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

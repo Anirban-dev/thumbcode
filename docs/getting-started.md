@@ -3,21 +3,21 @@
 ## Requirements
 
 - Linux on x64, arm64 or armhf
-- `bash`, `curl` (or `wget`) and `tar`. That's all: Thumbcode runs on the Node runtime that ships inside the VS Code server, so you don't need Node.js. Running from source with `npm start` / `npm run dev` does use your own Node 18+.
-- About 300 MB of disk space for the VS Code server, plus your extensions
+- `bash`, `curl` (or `wget`) and `tar`. That's all: Thumbcode runs on the Node runtime that ships inside the Thumbcode editor, so you don't need Node.js. Running from source with `npm start` / `npm run dev` does use your own Node 18+.
+- About 300 MB of disk space for the Thumbcode editor, plus your extensions
 
 Thumbcode has no npm dependencies, so `npm install` isn't needed.
 
 ## 1. Install
 
-**Easiest: the installer.** It downloads the release bundle for your CPU (Thumbcode + VS Code server + its Node, ready to run), installs it into `~/.local`, adds the `thumbcode` command and starts Thumbcode on port 41739:
+**Easiest: the installer.** It downloads the release bundle for your CPU (Thumbcode + Thumbcode editor + its Node, ready to run), installs it into `~/.local`, adds the `thumbcode` command and starts Thumbcode on port 41739:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Anirban-dev/thumbcode/main/install.sh | bash
 thumbcode status        # the URLs to open
 ```
 
-Pin a release with `THUMBCODE_VERSION=v1.0.0`. To uninstall, open the Thumbcode menu (☰) and tap **Uninstall…**.
+Pin a release with `THUMBCODE_VERSION=v1.0.0`. To uninstall, open ☰ → **Mobile Settings** and use the button at the bottom (*About & uninstall*).
 
 **Docker:** `docker run -d -p 127.0.0.1:41739:41739 -e PUID=$(id -u) -e PGID=$(id -g) -v "$PWD":/workspace ghcr.io/anirban-dev/thumbcode` (or `:full` for a dev box with python, build tools, node/npm and sudo). See [Deployment → Docker](deployment.md#3-docker-container).
 
@@ -29,13 +29,13 @@ cd thumbcode
 npm run setup
 ```
 
-`npm run setup` downloads openvscode-server for your CPU (the newest one; releases use the version in `VSCODE_VERSION`) into `vendor/openvscode-server`. It also patches it so webviews are served locally. To pin a version:
+`npm run setup` downloads openvscode-server for your CPU (the newest one; releases use the version in `THUMBCODE_EDITOR_VERSION`) into `vendor/openvscode-server`. It also patches it so webviews are served locally. To pin a version:
 
 ```bash
-THUMBCODE_VSCODE_VERSION=v1.109.5 npm run setup
+THUMBCODE_EDITOR_VERSION=v1.109.5 npm run setup
 ```
 
-To update later, run `npm run update-vscode`.
+To update later, run `npm run update-editor`.
 
 ## 2. Run
 
@@ -51,7 +51,7 @@ You'll see output like:
 ```
 Thumbcode on http://127.0.0.1:41739
 data: /home/you/.local/share/thumbcode
-VS Code server ready (internal 127.0.0.1:38211)
+Thumbcode editor ready (internal 127.0.0.1:38211)
 ```
 
 When it's ready, it prints where to open it:
@@ -65,7 +65,7 @@ When it's ready, it prints where to open it:
   Press Ctrl+C to stop
 ```
 
-Stop it with **Ctrl+C**. That also stops VS Code, its terminals and extension hosts.
+Stop it with **Ctrl+C**. That also stops the editor, its terminals and extension hosts.
 
 ## 3. Open it on your phone
 
@@ -79,14 +79,14 @@ The first visit opens your home folder (set another with `THUMBCODE_FOLDER`). Af
 
 ## 4. First-time setup on the phone
 
-1. VS Code asks **"Do you trust the authors of the files in this folder?"** Tap *Yes* for your own projects.
+1. Thumbcode asks **"Do you trust the authors of the files in this folder?"** Tap *Yes* for your own projects.
 2. If code-server, VS Code, Cursor or another editor is on the same machine, Thumbcode offers to **import** its settings and extensions. Pick one and tap **Import**, or choose **Don't ask again**. You can do it later from the Command Palette (F1 → *Thumbcode: Import…*) or ☰ → **Import…**. See [importing](configuration.md#importing-from-code-server-vs-code-cursor).
 3. Nothing to configure. On a phone, Thumbcode switches to the **phone layout** by itself:
    - a ☰ drawer for Explorer, Search, Git and Extensions
    - no minimap, word wrap, larger scrollbars, autosave
    - a mode that works better with phone keyboards
 
-   On a PC or a wide tablet you get the normal VS Code. These are per-device defaults: your `settings.json` still wins and isn't changed.
+   On a PC or a wide tablet you get the normal Thumbcode. These are per-device defaults: your `settings.json` still wins and isn't changed.
 4. Install it as an app (PWA), on the phone and the PC:
    - **Android (Chrome, Brave, Edge):** browser menu → **Install app** (or **Add to Home screen**).
    - **iPhone / iPad (Safari):** Share → **Add to Home Screen**.

@@ -1,6 +1,6 @@
 # Deployment
 
-Thumbcode is one Node process. It listens on **41739** (`npm start`) or **3000** (`npm run dev`) and starts its own VS Code server on a random internal port that only it can use.
+Thumbcode is one Node process. It listens on **41739** (`npm start`) or **3000** (`npm run dev`) and starts its own Thumbcode editor on a random internal port that only it can use.
 
 > **Thumbcode has no login.** Anyone who can reach its port gets an editor *and a shell*. That's why it binds to `127.0.0.1` by default. Every setup below puts something with a login in front of it.
 
@@ -46,7 +46,7 @@ The installer puts everything in `~/.local`, which is a mounted volume in a fat 
 thumbcode status     # running? which URL?
 thumbcode stop | start | restart
 thumbcode doctor     # is everything on a persistent volume?
-# uninstall: Thumbcode menu (☰) → Uninstall…
+# uninstall: ☰ → Mobile Settings → About & uninstall
 ```
 
 > Running from source instead (`npm start`)? A process started in a terminal stops when that terminal closes. Use `setsid npm start > /tmp/thumbcode.log 2>&1 < /dev/null &`. `nohup` won't keep it alive, because Thumbcode handles SIGHUP.
@@ -56,7 +56,7 @@ thumbcode doctor     # is everything on a persistent volume?
 Run `thumbcode autostart`. It prints the exact lines for your user and paths. code-server is usually the container's main process (the entrypoint `exec`s it). Start Thumbcode in the background just before that line, as the same user, inside a restart loop:
 
 ```bash
-# ---- Thumbcode (mobile VS Code) on 127.0.0.1:41739, as dev
+# ---- Thumbcode (mobile Thumbcode) on 127.0.0.1:41739, as dev
 mkdir -p "$HOME_DIR/.local/state"
 setpriv --reuid="$DEV_UID" --regid="$DEV_GID" --init-groups \
     env HOME="$HOME_DIR" USER=dev LOGNAME=dev SHELL=/bin/bash PATH="$HOME_DIR/.local/bin:$PATH" \
@@ -116,7 +116,7 @@ Prebuilt images are published to GitHub Container Registry by GitHub Actions for
 
 | Image | What's inside |
 |---|---|
-| `ghcr.io/anirban-dev/thumbcode:latest` | **slim** (Debian slim): VS Code + git, curl, bash, ssh, nano, unzip |
+| `ghcr.io/anirban-dev/thumbcode:latest` | **slim** (Debian slim): editor + git, curl, bash, ssh, nano, unzip |
 | `ghcr.io/anirban-dev/thumbcode:full` | **full**, a "fat" dev box: slim + python3/pip/venv, build-essential, pkg-config, node/npm, ripgrep, fd, jq, zip, wget, vim, htop, tree, ping/dig, UTF-8 locale and passwordless `sudo` (so `sudo apt-get install …` works) |
 | `:X.Y.Z` / `:X.Y` | a fixed slim release; `:X.Y.Z-full` / `:X.Y-full` for full |
 | `:edge` / `:edge-full` | built from every push to `main`; untested, for trying fixes |
@@ -137,18 +137,18 @@ Or with compose: [deploy/docker-compose.yml](../deploy/docker-compose.yml) (publ
 | `/workspace` | Your projects. This is the folder opened by default. |
 | `/home/node/.thumbcode` | Settings, extensions and state. Keep it on a volume. |
 
-It also has a health check: `GET /__thumbcode/health` → `{"ok":true,"vscode":"ready"}`.
+It also has a health check: `GET /__thumbcode/health` → `{"ok":true,"editor":"ready"}`.
 
 **What's inside.** The image holds only what runs, never the docs, `install.sh` or the `thumbcode` command:
-- Thumbcode's runtime files in `/opt/thumbcode`: `server.js`, `package.json`, `scripts/`, `public/`, `settings/`, `vscode-extension/`
-- openvscode-server for the image's CPU (version from [VSCODE_VERSION](../VSCODE_VERSION)), downloaded and patched at build time. It is VS Code's already-built release and brings its own Node 22.
+- Thumbcode's runtime files in `/opt/thumbcode`: `server.js`, `package.json`, `scripts/`, `public/`, `settings/`, `thumbcode-extension/`
+- openvscode-server for the image's CPU (version from [THUMBCODE_EDITOR_VERSION](../THUMBCODE_EDITOR_VERSION)), downloaded and patched at build time. It is the editor's already-built release and brings its own Node 22.
 
 **Build it yourself** (no registry needed):
 
 ```bash
 docker build -t thumbcode .                       # slim (the default target)
 docker build --target full -t thumbcode:full .    # full
-# pin VS Code: --build-arg THUMBCODE_VSCODE_VERSION=v1.109.5
+# pin Thumbcode: --build-arg THUMBCODE_EDITOR_VERSION=v1.109.5
 ```
 
 In compose, swap `image:` for the commented `build:` line. To add more tools, extend an image:
@@ -167,7 +167,7 @@ RUN apt-get update && apt-get install -y golang && rm -rf /var/lib/apt/lists/*
   docker compose pull && docker compose up -d       # with deploy/docker-compose.yml
   # or: docker pull ghcr.io/anirban-dev/thumbcode && docker rm -f thumbcode && docker run … (as above)
   ```
-- **What the UI does:** the app inside can't replace itself, because it runs unprivileged and the image is read-only for it. The UI still says when a new Thumbcode or VS Code is out, and shows this command instead of an **Update** button.
+- **What the UI does:** the app inside can't replace itself, because it runs unprivileged and the image is read-only for it. The UI still says when a new Thumbcode or editor release is out, and shows this command instead of an **Update** button.
 - **Pin a version** (`:1.2.3`) if you want to choose when to update.
 - **Extensions** update themselves as usual.
 
@@ -381,5 +381,5 @@ server {
 
 Built in, Thumbcode also:
 - refuses WebSockets and form posts coming from other websites (same-origin check)
-- protects its internal VS Code port with a secret token
+- protects its internal editor port with a secret token
 - never exposes that token to the browser

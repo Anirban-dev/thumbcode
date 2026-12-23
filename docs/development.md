@@ -9,8 +9,8 @@ npm run setup     # once
 npm run dev       # port 3000, data in ~/.local/share/thumbcode-dev
 ```
 
-- **`server.js` / `scripts/*.js`:** `npm run dev` (via `scripts/dev.js`) restarts Thumbcode, and with it its VS Code server, whenever you save. Reload the page afterwards. Type `rs` + Enter to restart by hand.
-- **Ctrl+C** stops everything: Thumbcode, its VS Code server, extension hosts and terminals. Press it twice to force.
+- **`server.js` / `scripts/*.js`:** `npm run dev` (via `scripts/dev.js`) restarts Thumbcode, and with it its Thumbcode editor, whenever you save. Reload the page afterwards. Type `rs` + Enter to restart by hand.
+- **Ctrl+C** stops everything: Thumbcode, its Thumbcode editor, extension hosts and terminals. Press it twice to force.
 - **`public/mobile.js` / `public/mobile.css`:** read from disk on every request. Just reload the page; no restart needed.
 - **`settings/phone-defaults.json`:** read on every page load; reload the page.
 
@@ -48,23 +48,23 @@ mykey: { label: 'Fmt', title: 'Format document', combo: 'mod+shift+i' },  // sho
 
 Then use `mykey` in a row via ☰ → Mobile Settings.
 
-## Updating VS Code
+## Updating the editor
 
-`npm run update-vscode` downloads the newest openvscode-server into your checkout and re-applies the webview patch. Releases and Docker images don't use "the newest": they ship the version in [`VSCODE_VERSION`](../VSCODE_VERSION). A weekly workflow opens a PR that bumps it after a smoke test passes ([below](#ci-and-releases)); to bump by hand, edit the file and run `scripts/smoke-test.sh`. If VS Code changes the webview page, the patch reports `skipped` and Thumbcode logs `webview patch incomplete`. Update `scripts/patch-webview.js` when that happens, and bump the `/__webview-N` number in `public/mobile.js` so browsers fetch the newly patched page.
+`npm run update-editor` downloads the newest openvscode-server into your checkout and re-applies the webview patch. Releases and Docker images don't use "the newest": they ship the version in [`THUMBCODE_EDITOR_VERSION`](../THUMBCODE_EDITOR_VERSION). A weekly workflow opens a PR that bumps it after a smoke test passes ([below](#ci-and-releases)); to bump by hand, edit the file and run `scripts/smoke-test.sh`. If the editor changes the webview page, the patch reports `skipped` and Thumbcode logs `webview patch incomplete`. Update `scripts/patch-webview.js` when that happens, and bump the `/__webview-N` number in `public/mobile.js` so browsers fetch the newly patched page.
 
 ## Code map
 
 | Path | What it is |
 |---|---|
-| `server.js` | Everything server-side. Main sections: <br>• config (env vars) <br>• `startVSCode()`, the supervisor: restart with backoff, watchdog, failed-start kill <br>• `injectWorkbench()`: script/CSS/manifest tags into the VS Code page <br>• `/__thumbcode/*` static files and `api/*` JSON (`handleApi`) <br>• `route()`: VS Code, `/proxy/<port>`, `/absproxy/<port>`, port subdomains (`domainPort`), `/__webview-N/` alias <br>• `proxyHttp()` and the upgrade handler (WebSockets) <br>• `originOk()`: same-origin check for writes and WebSockets <br>• CLI modes `--import`, `--uninstall` |
-| `public/mobile.js` | The whole mobile layer, one IIFE. Sections (search the banners): <br>• keys (`KEYS`) and key bar; ⌨ button (`buildFab`, `makeDraggable`, `placeKbFab`) <br>• keyboard lock (`setupKbLock`, `guardFrames`) <br>• phone layout (`setupPhone`, `setDrawer`, `raiseDrawerWebviews`, `mergeSplits`) <br>• ☰ menu (`MENU`, `openMenu`); settings panel (`openSettings`, `loadAbout`) <br>• import dialog (`offerImport`, `openImport`); popup ✕ (`setupPopupClose`) <br>• `localhost` link rewrite (`setupLocalhostLinks`); Ctrl+Shift+V same-tab Markdown preview (`setupMarkdownKey`); webview worker (`setupWebviewWorker`) <br>• top of file: edits VS Code's web config before it starts (webview endpoint, phone defaults, and the Ports `tunnelProvider` / `resolveExternalUri`, added by wrapping `JSON.parse` once) <br>• `boot()` wires everything; `window.__thumbcode` is a debug API |
+| `server.js` | Everything server-side. Main sections: <br>• config (env vars) <br>• `startEditor()`, the supervisor: restart with backoff, watchdog, failed-start kill <br>• `injectWorkbench()`: script/CSS/manifest tags into the Thumbcode page <br>• `/__thumbcode/*` static files and `api/*` JSON (`handleApi`) <br>• `route()`: the editor, `/proxy/<port>`, `/absproxy/<port>`, port subdomains (`domainPort`), `/__webview-N/` alias <br>• `proxyHttp()` and the upgrade handler (WebSockets) <br>• `originOk()`: same-origin check for writes and WebSockets <br>• CLI modes `--import`, `--uninstall` |
+| `public/mobile.js` | The whole mobile layer, one IIFE. Sections (search the banners): <br>• keys (`KEYS`) and key bar; ⌨ button (`buildFab`, `makeDraggable`, `placeKbFab`) <br>• keyboard lock (`setupKbLock`, `guardFrames`) <br>• phone layout (`setupPhone`, `setDrawer`, `raiseDrawerWebviews`, `mergeSplits`) <br>• ☰ menu (`MENU`, `openMenu`); settings panel (`openSettings`, `loadAbout`) <br>• import dialog (`offerImport`, `openImport`); popup ✕ (`setupPopupClose`) <br>• `localhost` link rewrite (`setupLocalhostLinks`); Ctrl+Shift+V same-tab Markdown preview (`setupMarkdownKey`); webview worker (`setupWebviewWorker`) <br>• top of file: edits Thumbcode's web config before it starts (webview endpoint, phone defaults, and the Ports `tunnelProvider` / `resolveExternalUri`, added by wrapping `JSON.parse` once) <br>• `boot()` wires everything; `window.__thumbcode` is a debug API |
 | `public/mobile.css` | Styles. Phone-only rules are under `html.pk-phone`. |
 | `public/manifest.webmanifest`, `icon*.png`, `icon.svg` | PWA |
-| `settings/phone-defaults.json` | VS Code setting defaults applied only on phones (never written to the user's `settings.json`) |
+| `settings/phone-defaults.json` | Thumbcode setting defaults applied only on phones (never written to the user's `settings.json`) |
 | `scripts/import-data.js` | Finds other editors' data and imports settings, keybindings, snippets and extensions |
-| `vscode-extension/` | Built-in VS Code extension (plain JS, no build): Command Palette commands (`Thumbcode: Import…`, `Thumbcode: Check for Updates…`) and the Markdown same-tab preview button (setting `thumbcode.markdownPreviewInSameTab`, on by default; off restores VS Code's side preview). It calls `/__thumbcode/api/*` at `THUMBCODE_INTERNAL_URL`. `server.js` (`installBuiltinExtension`) copies it into `vendor/openvscode-server/extensions/thumbcode` on every start. |
-| `scripts/patch-webview.js` | Idempotent patch of VS Code's webview page: same-host frames, classic service worker, CSP hash |
-| `scripts/fetch-vscode.sh` | Downloads openvscode-server for this CPU |
+| `thumbcode-extension/` | Built-in Thumbcode extension (plain JS, no build): Command Palette commands (`Thumbcode: Import…`, `Thumbcode: Check for Updates…`) and the Markdown same-tab preview button (setting `thumbcode.markdownPreviewInSameTab`, on by default; off restores the editor's side preview). It calls `/__thumbcode/api/*` at `THUMBCODE_INTERNAL_URL`. `server.js` (`installBuiltinExtension`) copies it into `vendor/openvscode-server/extensions/thumbcode` on every start. |
+| `scripts/patch-webview.js` | Idempotent patch of Thumbcode's webview page: same-host frames, classic service worker, CSP hash |
+| `scripts/fetch-editor.sh` | Downloads openvscode-server for this CPU |
 | `scripts/dev.js` | `npm run dev` runner |
 | `scripts/docker-entrypoint.sh`, `Dockerfile`, `deploy/` | Container |
 | `bin/thumbcode` | The installed CLI (bash): start/stop/status/logs/config/traefik/import/uninstall/update/doctor |
@@ -78,12 +78,12 @@ Then use `mykey` in a row via ☰ → Mobile Settings.
    - Never stop or restart code-server, or anything you didn't start. In a fat container code-server is often the main process, and killing it kills the container.
    - The user may have `npm start` (41739) and `npm run dev` (3000) running: test on **another port** (below). Stop only the processes you started, by PID.
 2. **No dependencies and no build step.** Plain CommonJS for Node 22 (the bundled one) and plain browser JS: no TypeScript, no bundler, no npm packages.
-3. **Webview patch changes need a cache bump.** VS Code serves static files with a one-year cache. If you change `scripts/patch-webview.js`, bump `/__webview-N` in `public/mobile.js`; `WEBVIEW_ALIAS` in `server.js` accepts any N.
+3. **Webview patch changes need a cache bump.** Thumbcode serves static files with a one-year cache. If you change `scripts/patch-webview.js`, bump `/__webview-N` in `public/mobile.js`; `WEBVIEW_ALIAS` in `server.js` accepts any N.
 4. **Writes need the API header.** New `/__thumbcode/api/*` endpoints must keep the existing check: non-GET requests need `x-thumbcode: 1` and a same-origin request.
 5. **The phone and the PC are different.**
    - Phone-only behaviour is gated by `isPhone()` / `html.pk-phone` (narrow screen) or by `IS_TOUCH` / `kbButtonWanted()`.
-   - The PC must stay stock VS Code: no ☰ button, no ⌨ button, split editors allowed.
-6. **Don't patch VS Code's source.** openvscode-server is unmodified apart from `patch-webview.js`. Fix things from `mobile.js` and CSS, which is how every phone fix is done; this keeps `npm run update-vscode` working.
+   - The PC must stay stock Thumbcode: no ☰ button, no ⌨ button, split editors allowed.
+6. **Don't patch the editor's source.** openvscode-server is unmodified apart from `patch-webview.js`. Fix things from `mobile.js` and CSS, which is how every phone fix is done; this keeps `npm run update-editor` working.
 7. **Keep fixes generic.** When an extension misbehaves on phones (e.g. an empty webview panel), fix the mechanism for all extensions, not that one.
 8. **Update the docs.** A user-visible change goes into the right file in `docs/`, the README if it is a headline feature, and `llms.txt` if it changes how Thumbcode is installed or run.
 
@@ -93,7 +93,7 @@ Then use `mykey` in a row via ☰ → Mobile Settings.
 
 ```bash
 N=vendor/openvscode-server/node
-for f in server.js public/mobile.js scripts/*.js vscode-extension/extension.js; do $N --check "$f"; done
+for f in server.js public/mobile.js scripts/*.js thumbcode-extension/extension.js; do $N --check "$f"; done
 bash -n bin/thumbcode install.sh
 ```
 
@@ -121,7 +121,7 @@ curl -H 'Host: 3199-mobile.test' http://127.0.0.1:3121/
 with `THUMBCODE_PROXY_DOMAIN='{{port}}-mobile.test'` and a small server on 3199.
 
 **4. UI changes:** drive the page with Playwright, if available, in phone emulation (`devices['Pixel 7']`) **and** at a desktop viewport.
-- The first load shows VS Code's "Do you trust the authors…" dialog: click "Yes, I trust".
+- The first load shows Thumbcode's "Do you trust the authors…" dialog: click "Yes, I trust".
 - On a fresh data folder the import dialog appears too: close it, or POST `/__thumbcode/api/import/skip` with the `x-thumbcode: 1` header.
 - Take screenshots and check for `pageerror` events.
 
@@ -133,12 +133,12 @@ with `THUMBCODE_PROXY_DOMAIN='{{port}}-mobile.test'` and a small server on 3199.
 |---|---|
 | Add a key-bar key | `KEYS` in `public/mobile.js` ([below](#adding-a-key)) |
 | Add a ☰ menu item | `MENU` in `public/mobile.js` |
-| Change a phone-only VS Code default | `settings/phone-defaults.json` |
+| Change a phone-only Thumbcode default | `settings/phone-defaults.json` |
 | Add an environment variable | top of `server.js`; document it in [configuration.md](configuration.md); if users should set it, `bin/thumbcode config` already accepts any `THUMBCODE_*` key |
 | Add an editor to the importer | `candidates()` in `scripts/import-data.js` |
 | Add an API endpoint | `handleApi()` in `server.js` |
-| Add a Command Palette command | `vscode-extension/package.json` (`contributes.commands`) and `extension.js`; do server work through an API endpoint |
-| Update VS Code | `npm run update-vscode`. If the log says `webview patch incomplete`, update `scripts/patch-webview.js` and bump `/__webview-N`. Ship it: bump `VSCODE_VERSION`. |
+| Add a Command Palette command | `thumbcode-extension/package.json` (`contributes.commands`) and `extension.js`; do server work through an API endpoint |
+| Update the editor | `npm run update-editor`. If the log says `webview patch incomplete`, update `scripts/patch-webview.js` and bump `/__webview-N`. Ship it: bump `THUMBCODE_EDITOR_VERSION`. |
 | Add a file that installed copies need | `FILES=` in `install.sh` (the release bundle uses the same list) |
 | Add a tool to the full Docker image | the `full` stage in `Dockerfile` |
 | Cut a release | `scripts/release.sh X.Y.Z --push` ([below](#ci-and-releases)) |
@@ -158,9 +158,9 @@ Everything is in `.github/workflows/`:
 
 | Workflow | When | What |
 |---|---|---|
-| `ci.yml` | every push and pull request | syntax of all JS and shell files, JSON files, `VSCODE_VERSION` format, docs links (`scripts/check-docs.py`), compose files; builds an x64 bundle and runs `scripts/smoke-test.sh` on it; builds both Docker images, starts each and checks health, PUID file ownership and (full) the toolbox. Pushes to `main` also publish `:edge` and `:edge-full` (amd64 + arm64). |
+| `ci.yml` | every push and pull request | syntax of all JS and shell files, JSON files, `THUMBCODE_EDITOR_VERSION` format, docs links (`scripts/check-docs.py`), compose files; builds an x64 bundle and runs `scripts/smoke-test.sh` on it; builds both Docker images, starts each and checks health, PUID file ownership and (full) the toolbox. Pushes to `main` also publish `:edge` and `:edge-full` (amd64 + arm64). |
 | `release.yml` | a pushed tag `vX.Y.Z` | checks the tag equals `package.json`'s version; builds bundles for x64, arm64 and armhf; smoke-tests x64; publishes a GitHub Release with the bundles, `SHA256SUMS` and `install.sh`; pushes `ghcr.io/anirban-dev/thumbcode:{latest,X.Y.Z,X.Y}` and `:{full,X.Y.Z-full,X.Y-full}` for amd64 + arm64. A tag with `-` (`v1.2.0-rc.1`) is a pre-release and doesn't move `latest`/`full`. Re-run for an existing tag from the Actions tab (input `tag`). |
-| `vscode-bump.yml` | Mondays, or by hand | if openvscode-server has a newer release than `VSCODE_VERSION`, builds and smoke-tests a bundle with it, then opens a PR bumping the file. PRs opened with the default token don't trigger CI; add a `BUMP_TOKEN` secret (a PAT with `repo` scope) if you want CI to run on them. |
+| `editor-bump.yml` | Mondays, or by hand | if openvscode-server has a newer release than `THUMBCODE_EDITOR_VERSION`, builds and smoke-tests a bundle with it, then opens a PR bumping the file. PRs opened with the default token don't trigger CI; add a `BUMP_TOKEN` secret (a PAT with `repo` scope) if you want CI to run on them. |
 | `dependabot.yml` | monthly | keeps the actions' versions current |
 
 **Release bundles.** `scripts/build-dist.sh [x64 arm64 armhf]` writes `dist/thumbcode-linux-<cpu>.tar.gz` and `dist/SHA256SUMS`. Each tarball holds one `thumbcode/` folder: the `FILES` list from `install.sh` plus `vendor/openvscode-server` (patched, built-in extension in place). Building for another CPU works; the webview patch then runs with the `node` on PATH. `install.sh` downloads `releases/latest/download/thumbcode-linux-<cpu>.tar.gz` (or `THUMBCODE_VERSION`'s) and falls back to the source when there's no release.

@@ -4,11 +4,11 @@
 [![Release](https://img.shields.io/github/v/release/Anirban-dev/thumbcode)](https://github.com/Anirban-dev/thumbcode/releases/latest)
 [![Docker](https://img.shields.io/badge/ghcr.io-anirban--dev%2Fthumbcode-blue)](https://github.com/Anirban-dev/thumbcode/pkgs/container/thumbcode)
 
-**A standalone, mobile-first VS Code for your phone and tablet.**
+**A standalone, mobile-first Thumbcode for your phone and tablet.**
 
-Thumbcode runs the full open-source VS Code ([openvscode-server](https://github.com/gitpod-io/openvscode-server)) in your browser. It is **responsive**, like a website:
-- **On a PC** it is exactly the normal VS Code, the same as code-server.
-- **On a phone** it switches to a phone-optimised VS Code, with every feature still there:
+Thumbcode runs the full open-source editor ([openvscode-server](https://github.com/gitpod-io/openvscode-server)) in your browser. It is **responsive**, like a website:
+- **On a PC** it is exactly the normal Thumbcode, the same as code-server.
+- **On a phone** it switches to a phone-optimised Thumbcode, with every feature still there:
   - a ☰ button opens Explorer, Search, Git, Extensions and the rest as a full-screen drawer
   - the editor and terminal use the full width
   - touch-friendly defaults apply on that device only
@@ -21,7 +21,7 @@ On top of that it adds a mobile toolkit inspired by Acode:
 - a layout that stays visible when the keyboard opens
 - pinch the editor (or Ctrl + scroll) to zoom its text
 
-The extension marketplace (Open VSX), settings, profiles, keybindings, terminals, debugging and Git all work as in normal VS Code. Thumbcode does not need code-server or Microsoft's servers.
+The extension marketplace (Open VSX), settings, profiles, keybindings, terminals, debugging and Git all work as in normal Thumbcode. Thumbcode does not need code-server or Microsoft's servers.
 
 ## Install with an AI agent
 
@@ -53,7 +53,7 @@ curl -fsSL https://raw.githubusercontent.com/Anirban-dev/thumbcode/main/install.
 # from a source folder: ./install.sh
 ```
 
-It downloads the **release bundle** for your CPU from [GitHub Releases](https://github.com/Anirban-dev/thumbcode/releases): one tarball with Thumbcode, the VS Code server and its own Node runtime, already patched. It is **fully standalone**: it needs only `bash`, `curl` (or `wget`) and `tar`. There is no Node.js, no npm, no git and no build step. The installer:
+It downloads the **release bundle** for your CPU from [GitHub Releases](https://github.com/Anirban-dev/thumbcode/releases): one tarball with Thumbcode, the Thumbcode editor and its own Node runtime, already patched. It is **fully standalone**: it needs only `bash`, `curl` (or `wget`) and `tar`. There is no Node.js, no npm, no git and no build step. The installer:
 - installs the bundle and the `thumbcode` command
 - starts Thumbcode on port **41739**
 
@@ -65,7 +65,7 @@ Built by GitHub Actions for every release, for amd64 and arm64:
 
 | Image | What's inside |
 |---|---|
-| `ghcr.io/anirban-dev/thumbcode:latest` | **slim**: VS Code + git, curl, ssh, nano |
+| `ghcr.io/anirban-dev/thumbcode:latest` | **slim**: Thumbcode + git, curl, ssh, nano |
 | `ghcr.io/anirban-dev/thumbcode:full` | **full** ("fat" dev box): + python3/pip/venv, build-essential, node/npm, ripgrep, fd, jq, vim, htop and passwordless `sudo` |
 | `:1.2.3`, `:1.2`, `:1.2.3-full`, … | a fixed release |
 | `:edge`, `:edge-full` | the newest `main`, untested |
@@ -79,7 +79,7 @@ Everything goes under `~/.local`, like opencode and other CLI tools. In a fat de
 | Path | What |
 |---|---|
 | `~/.local/bin/thumbcode` | the command |
-| `~/.local/lib/thumbcode` | the app + VS Code server (+ its bundled Node) |
+| `~/.local/lib/thumbcode` | the app + Thumbcode editor (+ its bundled Node) |
 | `~/.local/share/thumbcode` | your settings, extensions, logs |
 
 The installer warns you if `~/.local` is not on a mounted volume.
@@ -90,10 +90,10 @@ The installer warns you if `~/.local` is not on a mounted volume.
 thumbcode status        # is it running, and the URLs to open
 thumbcode start | stop | restart
 thumbcode logs -f
-thumbcode doctor        # checks Node, VS Code, persistent volumes
+thumbcode doctor        # checks Node, the editor, persistent volumes
 thumbcode autostart     # snippet to start it with the container
 thumbcode update        # update Thumbcode (also in the UI: ☰ → Updates…)
-thumbcode update-vscode # update the bundled VS Code (the UI offers it when a new one is out)
+thumbcode update-editor # update the bundled editor (the UI offers it when a new one is out)
 thumbcode import        # import settings & extensions from code-server, VS Code, Cursor, …
 ```
 
@@ -127,7 +127,7 @@ Apps you start in the terminal are detected like in code-server: a pop-up offers
 
 ### Uninstall
 
-Uninstall from inside Thumbcode: open the menu (☰) and tap **Uninstall…** It's also at the bottom of **Mobile Settings**.
+Uninstall from inside Thumbcode: ☰ → **Mobile Settings**, then the button at the bottom (*About & uninstall*).
 - To delete your settings and extensions too, tick the box.
 - Tap the button twice to confirm.
 
@@ -138,7 +138,7 @@ There is no separate uninstall script. If the UI can't be reached, run `thumbcod
 ## Run from source (development)
 
 ```bash
-npm run setup     # once: downloads the VS Code server (~70 MB) into vendor/ (plain bash, no Node needed)
+npm run setup     # once: downloads the Thumbcode editor (~70 MB) into vendor/ (plain bash, no Node needed)
 npm start         # port 41739
 npm run dev       # port 3000, auto-restarts on code changes, Ctrl+C stops
 ```
@@ -165,15 +165,15 @@ npm run dev       # port 3000, auto-restarts on code changes, Ctrl+C stops
 
 ```
 install.sh                 one-command install into ~/.local (uninstall is in the UI)
-VSCODE_VERSION             the VS Code (openvscode-server) version releases and images ship
+THUMBCODE_EDITOR_VERSION             the Thumbcode editor (openvscode-server) version releases and images ship
 bin/thumbcode             the `thumbcode` command (start, stop, status, traefik, …)
-server.js                  the app: proxy, VS Code supervisor, dev-server proxy
-public/                    mobile layer injected into VS Code (mobile.js, mobile.css), icon, manifest
-settings/phone-defaults.json  VS Code defaults for the phone layout
-scripts/fetch-vscode.sh    downloads openvscode-server (with its own Node) into vendor/
+server.js                  the app: proxy, editor supervisor, dev-server proxy
+public/                    mobile layer injected into Thumbcode (mobile.js, mobile.css), icon, manifest
+settings/phone-defaults.json  Thumbcode defaults for the phone layout
+scripts/fetch-editor.sh    downloads openvscode-server (with its own Node) into vendor/
 scripts/patch-webview.js   serves webviews locally instead of from Microsoft's CDN
 scripts/import-data.js     import settings & extensions from code-server, VS Code, Cursor, …
-vscode-extension/          built-in extension: Thumbcode commands in the Command Palette
+thumbcode-extension/          built-in extension: Thumbcode commands in the Command Palette
 scripts/dev.js             `npm run dev` runner: restart on change, Ctrl+C stops all
 scripts/build-dist.sh      builds the release bundles (dist/thumbcode-linux-<cpu>.tar.gz)
 scripts/smoke-test.sh      installs a bundle in a throwaway HOME and checks it end to end
@@ -181,7 +181,7 @@ scripts/release.sh         cuts a release: version bump, checks, tag
 scripts/check-docs.py      checks the links between the docs
 scripts/docker-entrypoint.sh  applies PUID/PGID, then drops to the "node" user
 Dockerfile, deploy/        container images (slim and full), docker-compose (plain and Traefik)
-.github/workflows/         CI, releases (bundles + images), weekly VS Code bump
+.github/workflows/         CI, releases (bundles + images), weekly Thumbcode bump
 thumbcode.service         systemd unit
 llms.txt                   install & run instructions for AI agents
 ```

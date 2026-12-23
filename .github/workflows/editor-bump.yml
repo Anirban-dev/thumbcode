@@ -1,11 +1,11 @@
-# Weekly: is there a newer openvscode-server (VS Code) than VSCODE_VERSION?
+# Weekly: is there a newer openvscode-server (the bundled editor) than THUMBCODE_EDITOR_VERSION?
 # If so, build a bundle with it, run the smoke test, and open a pull request
-# that bumps VSCODE_VERSION. Merge it, then cut a release (scripts/release.sh).
+# that bumps THUMBCODE_EDITOR_VERSION. Merge it, then cut a release (scripts/release.sh).
 #
 # Note: pull requests opened with the default GITHUB_TOKEN don't start other
 # workflows, so CI doesn't run on this PR by itself; the smoke test above is
 # its check. (Add a PAT secret named BUMP_TOKEN to have CI run on it too.)
-name: VS Code bump
+name: Thumbcode bump
 
 on:
   schedule:
@@ -30,7 +30,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           latest="$(gh api repos/gitpod-io/openvscode-server/releases/latest --jq .tag_name | sed 's/^openvscode-server-//')"
-          current="$(cat VSCODE_VERSION)"
+          current="$(cat THUMBCODE_EDITOR_VERSION)"
           echo "current $current, latest $latest"
           echo "latest=$latest" >> "$GITHUB_OUTPUT"
           newest="$(printf '%s\n%s\n' "${current#v}" "${latest#v}" | sort -V | tail -1)"
@@ -40,7 +40,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          echo "${{ steps.v.outputs.latest }}" > VSCODE_VERSION
+          echo "${{ steps.v.outputs.latest }}" > THUMBCODE_EDITOR_VERSION
           bash scripts/build-dist.sh x64
           bash scripts/smoke-test.sh dist/thumbcode-linux-x64.tar.gz
           rm -rf dist
@@ -48,13 +48,13 @@ jobs:
         if: steps.v.outputs.bump == 'true'
         with:
           token: ${{ secrets.BUMP_TOKEN || secrets.GITHUB_TOKEN }}
-          branch: bump/vscode-${{ steps.v.outputs.latest }}
-          commit-message: 'Bump VS Code (openvscode-server) to ${{ steps.v.outputs.latest }}'
-          title: 'Bump VS Code to ${{ steps.v.outputs.latest }}'
+          branch: bump/editor-${{ steps.v.outputs.latest }}
+          commit-message: 'Bump Thumbcode editor (openvscode-server) to ${{ steps.v.outputs.latest }}'
+          title: 'Bump Thumbcode editor to ${{ steps.v.outputs.latest }}'
           body: |
             openvscode-server [${{ steps.v.outputs.latest }}](https://github.com/gitpod-io/openvscode-server/releases/tag/openvscode-server-${{ steps.v.outputs.latest }}) is out.
             A bundle built with it passed `scripts/smoke-test.sh` in this run.
 
             After merging, release it: `scripts/release.sh <next version>`.
-          add-paths: VSCODE_VERSION
+          add-paths: THUMBCODE_EDITOR_VERSION
           delete-branch: true

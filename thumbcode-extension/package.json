@@ -1,7 +1,7 @@
 {
   "name": "thumbcode",
   "displayName": "Thumbcode",
-  "description": "Thumbcode commands: Markdown preview in the same tab, import from other editors, VS Code updates.",
+  "description": "Thumbcode commands: Markdown preview in the same tab, import from other editors, Thumbcode updates.",
   "version": "1.0.0",
   "publisher": "thumbcode",
   "license": "MIT",
@@ -74,7 +74,7 @@
         "thumbcode.markdownPreviewInSameTab": {
           "type": "boolean",
           "default": true,
-          "markdownDescription": "Markdown files get a **Preview** button that shows the preview **in the same tab** (and **Show Source** to switch back), instead of a preview beside the file. `Ctrl+Shift+V` does the same. Turn off to get VS Code's usual *Open Preview to the Side*."
+          "markdownDescription": "Markdown files get a **Preview** button that shows the preview **in the same tab** (and **Show Source** to switch back), instead of a preview beside the file. `Ctrl+Shift+V` does the same. Turn off to get Thumbcode's usual *Open Preview to the Side*."
         }
       }
     },

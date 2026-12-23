@@ -1,13 +1,13 @@
 /*
- * Patches VS Code's webview frame (pre/index.html) for Thumbcode:
+ * Patches the editor's webview frame (pre/index.html) for Thumbcode:
  *
  * 1. Same-host webviews. Webviews (Markdown preview, extension panels...)
  *    load from Thumbcode itself instead of Microsoft's CDN (*.vscode-cdn.net).
- *    Stock VS Code only accepts a frame whose hostname is a hash of the
+ *    Stock editor only accepts a frame whose hostname is a hash of the
  *    editor's origin; we add code-server's exception: a frame on the same host
  *    as the editor is accepted too.
  *
- * 2. Classic service worker. VS Code registers the webview worker with
+ * 2. Classic service worker. The editor registers the webview worker with
  *    { type: 'module' }, and browsers fetch module service workers WITHOUT
  *    cookies. Behind a login proxy (Tinyauth, Authelia, oauth2-proxy...) that
  *    request is redirected to the sign-in page and the webview fails with
@@ -37,8 +37,8 @@ const PATCHES = [
   },
 ];
 
-function patchWebview(vscodeDir) {
-  const file = path.join(vscodeDir, 'out/vs/workbench/contrib/webview/browser/pre/index.html');
+function patchWebview(editorDir) {
+  const file = path.join(editorDir, 'out/vs/workbench/contrib/webview/browser/pre/index.html');
   if (!fs.existsSync(file)) return { ok: false, reason: 'webview index.html not found' };
   let html = fs.readFileSync(file, 'utf8');
   const todo = PATCHES.filter((p) => !html.includes(p.mark));

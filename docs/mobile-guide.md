@@ -1,10 +1,10 @@
 # Mobile guide
 
-Everything in VS Code works as usual. This page covers what Thumbcode adds for touch screens.
+Everything in Thumbcode works as usual. This page covers what Thumbcode adds for touch screens.
 
 ## Notifications
 
-Swipe a VS Code notification (an error or info pop-up, or a row in the notifications list) sideways to dismiss it. A short swipe springs back.
+Swipe a Thumbcode notification (an error or info pop-up, or a row in the notifications list) sideways to dismiss it. A short swipe springs back.
 
 ## Popups
 
@@ -18,23 +18,23 @@ Thumbcode adapts to the screen width, like a responsive website:
 
 | Screen | You get |
 |---|---|
-| PC, laptop, wide tablet | The normal desktop VS Code, exactly as in code-server on a PC |
+| PC, laptop, wide tablet | The normal desktop Thumbcode, exactly as in code-server on a PC |
 | Phone (portrait or landscape), narrow window | The **phone layout**, with every feature still there |
 
 In the phone layout:
 
 - **The editor is the home screen.** Thumbcode always starts there, even if a side bar or Chat was open last time.
-- **☰ at the top left** (or a swipe from the left edge) opens and closes the **files drawer**: VS Code's side bar. It works even while you are typing in the terminal.
+- **☰ at the top left** (or a swipe from the left edge) opens and closes the **files drawer**: Thumbcode's side bar. It works even while you are typing in the terminal.
 - **The three layout toggles at the top right** of the title bar work like on desktop: files drawer (left side bar), bottom panel (terminal, problems…), and **agents drawer** (right side bar: Chat and other agent views). A swipe from the right edge also opens the agents drawer.
 - **Every tab has its ✕** to close it; on a PC it only appears on hover. Tabs that don't fit scroll sideways.
 - **One editor at a time:** there's no side-by-side split on a phone. The split buttons are hidden, and anything that would open a file beside another (Ctrl+\\, "Open to the Side", Markdown preview, extensions) puts it in a tab instead. PCs and wider screens still split as normal.
 - **The agents drawer's view tabs** (Chat and extension panels) sit in a spaced row at its top. All of them are there; the row scrolls sideways when they don't fit, and the selected one is a solid tile.
 - Only one drawer is open at a time; opening one closes the other. The icon column on the left of the files drawer switches between Explorer, Search, Source Control, Run & Debug, Extensions and any extension views. All of them are in the column, which scrolls if they don't fit. The selected one is a solid tile in the accent colour.
-- **VS Code's own menu** (File, Edit, Selection, View, Go, Run, Terminal, Help) is the ≡ at the top of the drawer. It's also in the quick-actions sheet as **Menu Bar**.
+- **Thumbcode's own menu** (File, Edit, Selection, View, Go, Run, Terminal, Help) is the ≡ at the top of the drawer. It's also in the quick-actions sheet as **Menu Bar**.
 - **Tapping a file** in the drawer opens it and closes the drawer.
 - The editor and terminal use the full width.
-- Phone-friendly VS Code defaults apply: no minimap, word wrap, larger scrollbars, autosave, smaller fonts, no glyph margin. Anything you set in `settings.json` still wins, and your PC keeps its own layout.
-- Rotate the phone or resize the window and the drawer adapts at once. When you cross between phone and desktop size, a banner offers a reload to switch VS Code's defaults too.
+- Phone-friendly Thumbcode defaults apply: no minimap, word wrap, larger scrollbars, autosave, smaller fonts, no glyph margin. Anything you set in `settings.json` still wins, and your PC keeps its own layout.
+- Rotate the phone or resize the window and the drawer adapts at once. When you cross between phone and desktop size, a banner offers a reload to switch Thumbcode's defaults too.
 
 To force one layout, use ☰ → Mobile Settings → **Layout**: Automatic, Always phone, or Always desktop.
 
@@ -42,18 +42,18 @@ To force one layout, use ☰ → Mobile Settings → **Layout**: Automatic, Alwa
 
 A `.md` file has a **Preview** button (the preview icon) at the right of its tab bar, on phones and PCs.
 - **Preview** shows the rendered page in the same tab. **Show Source**, in the same place, goes back to the text. There's no split and no second tab.
-- **Ctrl+Shift+V** (Cmd+Shift+V on a Mac) does the same from the text. Inside the preview it doesn't work: VS Code's preview treats Ctrl+V-style keys as paste. Use the button there.
-- It's VS Code's own preview, so links, images, scrolling and the preview's security settings work as usual.
+- **Ctrl+Shift+V** (Cmd+Shift+V on a Mac) does the same from the text. Inside the preview it doesn't work: Thumbcode's preview treats Ctrl+V-style keys as paste. Use the button there.
+- It's Thumbcode's own preview, so links, images, scrolling and the preview's security settings work as usual.
 - A file with unsaved changes keeps its text tab open next to the preview, so nothing is lost.
 
 **Want the preview beside the file instead?** It's all still there:
 - **Ctrl+K V**, or the Command Palette → *Markdown: Open Preview to the Side*, always works.
-- To get VS Code's usual buttons back, turn off **Thumbcode › Markdown Preview In Same Tab** in Settings (`"thumbcode.markdownPreviewInSameTab": false`). The title bar then shows *Open Preview to the Side* again, and Ctrl+Shift+V opens the preview as its own tab.
+- To get Thumbcode's usual buttons back, turn off **Thumbcode › Markdown Preview In Same Tab** in Settings (`"thumbcode.markdownPreviewInSameTab": false`). The title bar then shows *Open Preview to the Side* again, and Ctrl+Shift+V opens the preview as its own tab.
 - On a phone, a side-by-side preview becomes a tab, because phones keep one editor at a time.
 
 ## The key bar
 
-On a touch device, a slim one-row key bar appears **while the phone keyboard is open**. It sits right on top of the keyboard, and VS Code shrinks so the cursor is never hidden. When the keyboard closes, the bar goes away and the full screen is yours again.
+On a touch device, a slim one-row key bar appears **while the phone keyboard is open**. It sits right on top of the keyboard, and Thumbcode shrinks so the cursor is never hidden. When the keyboard closes, the bar goes away and the full screen is yours again.
 
 The small round **⌨ button is always on screen** (bottom center by default):
 - When the keyboard is closed, it brings up the keyboard **on any screen**, and the key bar comes with it. It types into the field you were last in, otherwise an open file, a terminal, or another text box on screen (Chat, Search, …). If there's nothing to type into, the keyboard still opens; tap a field and it stays up. It also works when you swiped the keyboard away but the cursor is still there.
@@ -126,9 +126,20 @@ Big buttons, grouped like this:
 - **Edit:** Save, Save All, Format, Comment, Rename, Quick Fix, Definition, References, Word Wrap
 - **View:** Sidebar, Terminal, New Terminal, Panel, Split, Close Editor, Zen Mode, Zoom In/Out, Reset Zoom, Fullscreen
 - **Tools:** Settings, Keyboard Shortcuts, Profiles, Theme, Run Task, Reload
-- **Thumbcode:** show/hide the key bar, Mobile Settings, Show Keyboard, Editor Zoom (on/off), Import…, Updates…, Uninstall…
+- **Thumbcode:** show/hide the key bar, Mobile Settings, Show Keyboard, Editor Zoom (on/off), Import…, Updates…
 
 If you hide the key bar, a round ☰ button stays in the corner so you can bring it back.
+
+## DevTools for forwarded websites
+
+Phone browsers have no DevTools. Websites you run and forward through Thumbcode (a dev server on port 3000, for example) get a small 🐞 button on phones and tablets. Drag it anywhere; it remembers the spot. Tap it to open [Eruda](https://github.com/liriliri/eruda): a console, element inspector, network log, storage viewer and sources, made for touch. Its own gear button then takes the 🐞's place to show or hide the panel.
+
+- Console messages and errors from the moment the page loaded are kept, so they show up even if you open DevTools later.
+- Eruda itself (about 500 KB) only downloads when you tap the button.
+- Don't want it on a website? DevTools' **Thumbcode** tab → *Hide the DevTools button on this website*. Bring it back by opening `<website>/__thumbcode_devtools/on`.
+- The editor never gets any of it, and neither do PCs (they have real DevTools).
+
+To add the button, Thumbcode puts one script tag in the website's HTML pages; nothing else changes. Those pages arrive in one piece, not streamed.
 
 ## Zooming the editor
 
@@ -157,9 +168,9 @@ These are saved per device, in the browser:
 - **Key rows:** one row per line, with keys separated by spaces (tokens below)
 - **Key height**, **arrow cluster**, **hold-to-repeat**, **vibration**, **edge swipes**
 - **Layout:** automatic by screen width (default), always phone, or always desktop
-- **Updates:** the VS Code version, Check now, **Update**, Update Thumbcode, and a switch to update automatically when Thumbcode starts (also in the menu as **Updates…**)
+- **Updates:** the Thumbcode editor version, Check now, **Update**, Update Thumbcode, and a switch to update automatically when Thumbcode starts (also in the menu as **Updates…**)
 - **Import:** bring settings and extensions over from code-server, VS Code, Cursor and others on the same machine (also in the menu as **Import…**)
-- **About & uninstall:** versions and paths. On an installed copy, the button that removes Thumbcode is here too (also in the menu as **Uninstall…**)
+- **About & uninstall:** versions and paths. On an installed copy, the button that removes Thumbcode is here (and only here, so it isn't tapped by accident)
 
 ### Key tokens
 
@@ -185,5 +196,5 @@ kbd pad { } ( ) [ ] ; = < > / " ' _ - + * & | ! bksp enter
 
 - **Rotate to landscape** for a wide editor. The bar adapts.
 - **Pinch-zoom is disabled** so taps aren't misread. Use ☰ → Font +/− for the editor, or Settings → `window.zoomLevel` for the whole UI.
-- **Long-press** in the editor opens VS Code's context menu.
+- **Long-press** in the editor opens Thumbcode's context menu.
 - **Add to Home Screen** hides the browser bar and gives you more room.

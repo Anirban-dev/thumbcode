@@ -20,13 +20,13 @@ Thumbcode needs no configuration. Everything below is optional and set through e
 | `THUMBCODE_DATA_DIR` | `~/.local/share/thumbcode` (`~/.local/share/thumbcode-dev` in dev) | Where settings, extensions and state are stored |
 | `THUMBCODE_PUBLIC_URL` | – | Public URL, e.g. `https://code.example.com`. Used to give terminal tools an absolute `VSCODE_PROXY_URI`. |
 | `THUMBCODE_PROXY_DOMAIN` | – | Port subdomains, like code-server's `--proxy-domain`. With `{{port}}-mobile.example.com`, `https://3000-mobile.example.com` shows the app on port 3000. A plain domain (`example.com`) means `{{port}}.example.com`. Several are allowed, separated by commas. Set it with `thumbcode config proxy_domain …` or `thumbcode traefik <domain> --ports`. See [dev servers](dev-servers.md#c-thumbcodes-own-port-subdomains). |
-| `THUMBCODE_VSCODE_VERSION` | latest | For `npm run setup`: install a specific openvscode-server release, e.g. `v1.109.5` |
-| `THUMBCODE_AUTO_UPDATE` | – (off; the UI switch decides) | `1`: update VS Code whenever Thumbcode starts. `0`: never. See [Updating](#updating). |
-| `THUMBCODE_UPDATE_CHECK` | `1` | `0` turns off the daily check for a new VS Code and a new Thumbcode release |
+| `THUMBCODE_EDITOR_VERSION` | latest | For `npm run setup`: install a specific openvscode-server release, e.g. `v1.109.5` |
+| `THUMBCODE_AUTO_UPDATE` | – (off; the UI switch decides) | `1`: update the editor whenever Thumbcode starts. `0`: never. See [Updating](#updating). |
+| `THUMBCODE_UPDATE_CHECK` | `1` | `0` turns off the daily check for a new editor and a new Thumbcode release |
 | `THUMBCODE_GITHUB` | `Anirban-dev/thumbcode` | GitHub repo (owner/name) that releases come from: used by the installer and the update check. For forks. |
 | `THUMBCODE_VERSION` | latest release | For `install.sh`: install that release, e.g. `v1.0.0` |
 | `THUMBCODE_UPDATE_VIA` | – (set in the Docker image) | Text shown instead of the Update buttons, for copies that can't update themselves |
-| `THUMBCODE_DEBUG` | – | `1` prints all VS Code server output |
+| `THUMBCODE_DEBUG` | – | `1` prints all Thumbcode editor output |
 | `THUMBCODE_PORT` | – | Overrides the port. Meant for tests; normally leave it unset. |
 | `THUMBCODE_DEV` | – | `1` is the same as `--dev` |
 
@@ -41,15 +41,15 @@ THUMBCODE_DEBUG=1 npm run dev
 
 ```
 ~/.local/share/thumbcode/
-├── vscode/                    VS Code server data
+├── editor/                    Thumbcode editor data
 │   └── data/User/
 │       ├── settings.json      your settings (Ctrl+, → "Open Settings (JSON)")
 │       ├── keybindings.json
 │       ├── snippets/
-│       └── profiles/          VS Code profiles
+│       └── profiles/          Thumbcode profiles
 ├── extensions/                installed extensions
 ├── state.json                 last opened folder
-└── connection-token           secret between Thumbcode and its VS Code server (never sent to the browser)
+└── connection-token           secret between Thumbcode and its Thumbcode editor (never sent to the browser)
 ```
 
 To back up or move Thumbcode, copy this folder.
@@ -81,7 +81,7 @@ What it does (the other editor is never changed):
 | Settings (`settings.json`, plus `Machine/settings.json` of server editors) | Adds the keys you don't have here. Your own value wins. Settings tied to the other install (`remote.*`, `update.*`, `telemetry.*`, workspace trust) are skipped. The old file is kept as `settings.json.thumbcode-bak`. |
 | Keybindings | Adds entries you don't have (backup the same way) |
 | Snippets, user `tasks.json`, `mcp.json`, `prompts/` | Copies files you don't have |
-| Extensions | Copies each extension that runs here: same CPU and OS build (or universal), and not newer than this VS Code needs. Others get the right build from [Open VSX](https://open-vsx.org). Ones already installed are skipped. The log names any extension that isn't on Open VSX for this VS Code version. |
+| Extensions | Copies each extension that runs here: same CPU and OS build (or universal), and not newer than this editor needs. Others get the right build from [Open VSX](https://open-vsx.org). Ones already installed are skipped. The log names any extension that isn't on Open VSX for this editor version. |
 
 Reload the window afterwards. Not imported:
 - extension logins and state (`globalStorage`): these are tied to the other install
@@ -93,8 +93,8 @@ Key layout, key size, haptics, gestures and when the bar shows are stored **in e
 
 The **layout** follows the screen width. Choose Automatic, Always phone or Always desktop under ☰ → Mobile Settings → Layout.
 
-The VS Code defaults used in the phone layout live in [settings/phone-defaults.json](../settings/phone-defaults.json). They:
-- are passed to VS Code as *defaults*, only on phone-sized screens and only for that page load
+The editor defaults used in the phone layout live in [settings/phone-defaults.json](../settings/phone-defaults.json). They:
+- are passed to the editor as *defaults*, only on phone-sized screens and only for that page load
 - don't change your `settings.json`
 - don't affect your PC
 - are overridden by anything you set yourself
@@ -103,17 +103,17 @@ Edit that file to change the phone layout's defaults.
 
 ## Updating
 
-Thumbcode runs **openvscode-server**, Gitpod's open-source build of the VS Code server, downloaded from [its GitHub releases](https://github.com/gitpod-io/openvscode-server/releases). It isn't a library or a fork; it runs unmodified apart from the webview patch. It lives in `vendor/openvscode-server/` (installed: `~/.local/lib/thumbcode/vendor/openvscode-server/`), and its version is in `.thumbcode-version` there. Its releases follow VS Code's by a few weeks, so the newest VS Code may not be available yet.
+Thumbcode runs **openvscode-server**, Gitpod's open-source build of the Thumbcode editor, downloaded from [its GitHub releases](https://github.com/gitpod-io/openvscode-server/releases). It isn't a library or a fork; it runs unmodified apart from the webview patch. It lives in `vendor/openvscode-server/` (installed: `~/.local/lib/thumbcode/vendor/openvscode-server/`), and its version is in `.thumbcode-version` there. Its releases follow the editor's by a few weeks, so the newest editor version may not be available yet.
 
 | What | Automatic? | How |
 |---|---|---|
-| **VS Code** (Docker: pull the new image; see [deployment](deployment.md#3-docker-container)) | Checked once a day. Updated **only when you choose**, or on every Thumbcode start if you turn automatic updates on. | UI: a banner when a new version is out; Mobile Settings → **Updates** (☰ → **Updates…**); Command Palette → **Thumbcode: Check for Updates…**. Terminal: `thumbcode update-vscode`, or `npm run update-vscode` in a checkout. |
-| **Thumbcode itself** | Checked once a day against [the releases](https://github.com/Anirban-dev/thumbcode/releases) (a banner says when one is out). Updated only when you choose. | Mobile Settings → Updates → **Update Thumbcode to X.Y.Z**, Command Palette → *Check for Updates…*, or `thumbcode update`. It re-runs the installer the same way it was installed (normally: the newest release bundle, which also brings the VS Code version it was tested with) and keeps your data. In a checkout: `git pull`. Docker: `docker compose pull && docker compose up -d`. |
-| **Extensions** | Yes, VS Code's own auto-update from Open VSX | The Extensions view |
+| **Thumbcode editor** (Docker: pull the new image; see [deployment](deployment.md#3-docker-container)) | Checked once a day. Updated **only when you choose**, or on every Thumbcode start if you turn automatic updates on. | UI: a banner when a new version is out; Mobile Settings → **Updates** (☰ → **Updates…**); Command Palette → **Thumbcode: Check for Updates…**. Terminal: `thumbcode update-editor`, or `npm run update-editor` in a checkout. |
+| **Thumbcode itself** | Checked once a day against [the releases](https://github.com/Anirban-dev/thumbcode/releases) (a banner says when one is out). Updated only when you choose. | Mobile Settings → Updates → **Update Thumbcode to X.Y.Z**, Command Palette → *Check for Updates…*, or `thumbcode update`. It re-runs the installer the same way it was installed (normally: the newest release bundle, which also brings the editor version it was tested with) and keeps your data. In a checkout: `git pull`. Docker: `docker compose pull && docker compose up -d`. |
+| **Extensions** | Yes, the editor's own auto-update from Open VSX | The Extensions view |
 
 What an update does:
 - **Download.** It downloads into a staging folder, applies the webview patch, and swaps the folder in.
-- **Restart.** It restarts the VS Code server, so terminals restart too. Open pages keep unsaved changes and show "Reload to use it".
+- **Restart.** It restarts the Thumbcode editor, so terminals restart too. Open pages keep unsaved changes and show "Reload to use it".
 - **Other copies.** Another Thumbcode using the same folder (`npm start` and `npm run dev` in one checkout) notices the new version within 10 seconds and restarts too.
 - **Failures.** If GitHub can't be reached, the current version stays.
 
@@ -121,7 +121,7 @@ Settings:
 
 | Setting | Effect |
 |---|---|
-| Mobile Settings → Updates → *Update VS Code automatically when Thumbcode starts* | Updates before the editor opens, so no session is interrupted. Same as `THUMBCODE_AUTO_UPDATE=1`. |
+| Mobile Settings → Updates → *Update the editor automatically when Thumbcode starts* | Updates before the editor opens, so no session is interrupted. Same as `THUMBCODE_AUTO_UPDATE=1`. |
 | `THUMBCODE_AUTO_UPDATE=1` / `0` | Forces automatic updates on or off. The UI switch is then locked. Set it with `thumbcode config auto_update 1`. |
 | `THUMBCODE_UPDATE_CHECK=0` | No daily check, and no banner. It is the only request Thumbcode makes on its own: two anonymous GETs to `api.github.com` (the newest openvscode-server and the newest Thumbcode release). |
-| `THUMBCODE_VSCODE_VERSION=v1.xx.x` | Pins VS Code to that version: no update offers, and `update-vscode` installs exactly that version |
+| `THUMBCODE_EDITOR_VERSION=v1.xx.x` | Pins the editor to that version: no update offers, and `update-editor` installs exactly that version |

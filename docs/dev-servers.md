@@ -1,7 +1,7 @@
 # Dev servers
 
 **Short version.**
-- **Detection.** Start your app in Thumbcode's terminal. VS Code notices the port and pops up *"Your application running on port 3000 is available"*. **Open in Browser** opens it through Thumbcode. The **Ports** view (Command Palette → *Ports: Focus on Ports View*, or the panel's PORTS tab) lists every forwarded port with its address. You can add one by hand with **Add Port**.
+- **Detection.** Start your app in Thumbcode's terminal. Thumbcode notices the port and pops up *"Your application running on port 3000 is available"*. **Open in Browser** opens it through Thumbcode. The **Ports** view (Command Palette → *Ports: Focus on Ports View*, or the panel's PORTS tab) lists every forwarded port with its address. You can add one by hand with **Add Port**.
 - **Default address.** Out of the box that address is `https://<Thumbcode>/proxy/3000/`, which needs no setup. With port subdomains configured (option C), it's `https://3000-<domain>/`.
 - **Login.** Everything stays behind the same login as the editor.
 
@@ -49,10 +49,10 @@ This works the way it does in code-server and Codespaces:
 
 | What | How |
 |---|---|
-| **Detection** | VS Code watches processes started in its terminals. When one starts listening on a port, the port is "forwarded" and a notification offers **Open in Browser**. Turn it off with `"remote.autoForwardPorts": false`. |
+| **Detection** | Thumbcode watches processes started in its terminals. When one starts listening on a port, the port is "forwarded" and a notification offers **Open in Browser**. Turn it off with `"remote.autoForwardPorts": false`. |
 | **Ports view** | Each row shows the port, its address (the proxy URL), the process, and whether it was auto-forwarded. Use **Add Port** for servers started elsewhere, the globe icon to open one, and ✕ to stop showing it. |
 | **What "forwarding" means here** | Nothing is opened or exposed. The address is Thumbcode's proxy for that port, which works for any local port at any time, forwarded or not. |
-| **Extensions** | Extensions that ask VS Code for an openable URL (`asExternalUri`: Live Server, Jupyter, …) get the same proxy URL. `localhost:<port>` links clicked in the editor are rewritten too. |
+| **Extensions** | Extensions that ask Thumbcode for an openable URL (`asExternalUri`: Live Server, Jupyter, …) get the same proxy URL. `localhost:<port>` links clicked in the editor are rewritten too. |
 
 ## B. code-server's port subdomains (fat dev container)
 
@@ -93,16 +93,20 @@ Then `https://3000-mobile.example.com/` is the app on port 3000, with WebSockets
 - **Wildcard routing.** Your proxy must send `*-mobile.example.com` (or `*.example.com`) to Thumbcode. `thumbcode traefik --ports` writes a `HostRegexp` router for that.
 - **Wildcard certificate.** HTTPS for those names needs a wildcard certificate, which needs a DNS-challenge resolver in Traefik.
 - **Format.** `{{port}}.example.com` works too, and so does a plain `example.com`, which means the same thing.
-- **Blocked ports.** Thumbcode's own port and its internal VS Code port are refused.
+- **Blocked ports.** Thumbcode's own port and its internal editor port are refused.
 
 With a proxy domain set:
 - terminal tools get `VSCODE_PROXY_URI=https://{{port}}-mobile.example.com/`
 - `localhost:<port>` and `127.0.0.1:<port>` links opened from the editor (an extension's "Open in browser", a link in the terminal) go to that port's subdomain
 - without a proxy domain, those links go to `/proxy/<port>/`
 
+## DevTools for a forwarded website
+
+On phones and tablets, forwarded websites get a small draggable 🐞 button that opens a console, element inspector and network log in the page (see [DevTools for forwarded websites](mobile-guide.md#devtools-for-forwarded-websites)). Thumbcode adds `<script src="/__thumbcode_devtools/loader.js">` to their HTML pages; the editor never gets it. To turn it off for one website, open `<website>/__thumbcode_devtools/off` (or use the button in DevTools' Thumbcode tab); `…/on` turns it back on. That is stored in a cookie (`thumbcode_devtools=0`) on the website's address.
+
 ## Which address should the dev server listen on?
 
 - `127.0.0.1` (the default for most tools) works for option A, and for option B in a fat container.
 - `0.0.0.0` is only needed when something in *another* container (e.g. Traefik) must reach the port directly.
 
-Ports that can't be proxied: Thumbcode's own port, and its internal VS Code port.
+Ports that can't be proxied: Thumbcode's own port, and its internal editor port.

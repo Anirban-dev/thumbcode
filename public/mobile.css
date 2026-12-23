@@ -293,7 +293,7 @@ details summary { cursor: pointer; margin: 6px 0; }
 }
 #tc-toast.show { transform: translateX(-50%) translateY(0); }
 
-/* ---------------- VS Code dialogs on narrow screens ---------------- */
+/* ---------------- Thumbcode dialogs on narrow screens ---------------- */
 
 @media (max-width: 600px) {
   .monaco-workbench .monaco-dialog-box {
@@ -320,10 +320,10 @@ details summary { cursor: pointer; margin: 6px 0; }
 
 /* ================================================================== */
 /* Phone layout (html.pk-phone): set by width, see mobile.js.          */
-/* Wide screens never get this class: desktop VS Code stays untouched. */
+/* Wide screens never get this class: desktop Thumbcode stays untouched. */
 /* ================================================================== */
 
-/* ☰ button, sitting in the left end of VS Code's title bar */
+/* ☰ button, sitting in the left end of Thumbcode's title bar */
 #pk-burger {
   position: fixed; left: 0; top: 0; z-index: 45;
   display: flex; align-items: center; justify-content: center;
@@ -343,7 +343,7 @@ html.pk-phone .monaco-workbench .part.auxiliarybar { animation: pk-from-right .1
 @keyframes pk-from-left { from { transform: translateX(-30%); opacity: .4; } }
 @keyframes pk-from-right { from { transform: translateX(30%); opacity: .4; } }
 
-/* Side bar = full-screen drawer between title bar and status bar. VS Code
+/* Side bar = full-screen drawer between title bar and status bar. Thumbcode
    still renders and lays it out; this only puts it on top of the editor. */
 html.pk-phone .monaco-workbench .part.sidebar,
 html.pk-phone .monaco-workbench .part.auxiliarybar {
@@ -364,9 +364,9 @@ html.pk-phone .monaco-workbench .part.auxiliarybar :is(.content, .composite, .ti
 }
 /* Files drawer: the view switcher (Explorer, Search, Source Control, Run,
    Extensions…) as a column on the LEFT, like desktop's activity bar, instead
-   of a row on top. VS Code keeps it in the side bar header (activity bar
+   of a row on top. Thumbcode keeps it in the side bar header (activity bar
    location "top"), so it only exists while the drawer is open and the editor
-   keeps the full width. Only the drawing changes; VS Code still owns it. */
+   keeps the full width. Only the drawing changes; Thumbcode still owns it. */
 html.pk-phone .monaco-workbench .part.sidebar {
   display: grid !important;
   grid-template-columns: 48px minmax(0, 1fr);
@@ -397,7 +397,7 @@ html.pk-phone .monaco-workbench .part.sidebar > .composite.header .composite-bar
   position: absolute !important; top: 6px !important; right: 4px !important; left: auto !important; bottom: auto !important;
 }
 /* Every view gets a slot in the column (the column scrolls if they don't fit).
-   VS Code decides how many icons fit by adding up their measured widths, as
+   Thumbcode decides how many icons fit by adding up their measured widths, as
    if they were still a row, against the drawer's width, and hides the rest
    behind "…". So each slot measures 2px wide and the 40px tile overflows it:
    they all fit. */
@@ -414,7 +414,7 @@ html.pk-phone .monaco-workbench .part.sidebar > .composite.header .composite-bar
 html.pk-phone .monaco-workbench .part.sidebar > .composite.header .composite-bar .action-item .badge { z-index: 2; left: 26px !important; right: auto !important; }
 /* the selected view: a solid tile in the accent colour, icon centred */
 html.pk-phone .monaco-workbench .part.sidebar > .composite.header .composite-bar .action-item.checked .action-label {
-  /* (VS Code forces these labels' background colour, so the fill is an inset shadow) */
+  /* (Thumbcode forces these labels' background colour, so the fill is an inset shadow) */
   box-shadow: inset 0 0 0 20px var(--vscode-button-background, var(--vscode-focusBorder, #0078d4)) !important;
   color: var(--vscode-button-foreground, #fff) !important; opacity: 1;
 }
@@ -424,7 +424,7 @@ html.pk-phone .monaco-workbench .part.sidebar > .composite.header .composite-bar
 html.pk-phone .monaco-workbench > .monaco-grid-view .monaco-sash.vertical { pointer-events: none; }
 
 /* Bigger tap targets for the view tabs at the top of the drawer
-   (list rows keep VS Code's heights: their positions are computed in JS) */
+   (list rows keep Thumbcode's heights: their positions are computed in JS) */
 html.pk-phone .monaco-workbench .tabs-container { scrollbar-width: none; }
 
 /* "reload for the other layout" banner */
@@ -469,8 +469,8 @@ html.pk-phone .monaco-workbench .part.editor .tabs-container > .tab > .tab-actio
 
 /* Agents drawer (right): the view tabs at the top get room between them, and
    every view is there; the row scrolls sideways when they don't fit. As in
-   the files drawer, VS Code would otherwise hide the views it thinks don't
-   fit behind "…": each slot measures 2px for VS Code (margins don't count),
+   the files drawer, Thumbcode would otherwise hide the views it thinks don't
+   fit behind "…": each slot measures 2px for Thumbcode (margins don't count),
    and the 40px tile overflows it. */
 html.pk-phone .monaco-workbench .part.auxiliarybar > .composite.header {
   overflow-x: auto !important; overflow-y: hidden !important; scrollbar-width: none;
@@ -511,7 +511,7 @@ html.pk-phone .monaco-workbench .part.auxiliarybar > .composite.header .composit
 .pk-check.pk-nowrap > span { flex: 1; min-width: 0; }
 
 /* Markdown preview in the same tab (Thumbcode's button, on by default):
-   while that button is there, hide VS Code's "Open Preview to the Side" and
+   while that button is there, hide Thumbcode's "Open Preview to the Side" and
    "Show Source", which open a second editor beside the file. With the
    setting off, the button and so this rule go away. */
 .editor-actions:has(.action-label[aria-label^="Preview in This Tab"]) .action-item:has(> .codicon-open-preview),

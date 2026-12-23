@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# thumbcode — control Thumbcode (mobile-first VS Code).
+# thumbcode — control Thumbcode (mobile-first Thumbcode).
 # Installed by install.sh as ~/.local/bin/thumbcode. Run `thumbcode help`.
 set -euo pipefail
 
@@ -30,7 +30,7 @@ die()  { echo "${R}✗${N} $*" >&2; exit 1; }
 find_node() {
   local n="$APP/vendor/openvscode-server/node"
   [ -x "$n" ] && { echo "$n"; return; }
-  die "VS Code server missing in $APP. Run: thumbcode update-vscode"
+  die "Thumbcode editor missing in $APP. Run: thumbcode update-editor"
 }
 
 pid() { [ -f "$PID_FILE" ] && kill -0 "$(cat "$PID_FILE")" 2>/dev/null && cat "$PID_FILE"; }
@@ -56,7 +56,7 @@ cmd_start() {
   if (exec 3<>"/dev/tcp/127.0.0.1/$PORT") 2>/dev/null; then
     die "port $PORT is already in use (another Thumbcode started with 'npm start'?). Stop it first, or use another port: thumbcode config port 41740"
   fi
-  [ -x "$APP/vendor/openvscode-server/bin/openvscode-server" ] || die "VS Code server missing. Run: thumbcode update-vscode"
+  [ -x "$APP/vendor/openvscode-server/bin/openvscode-server" ] || die "Thumbcode editor missing. Run: thumbcode update-editor"
   local node; node="$(find_node)"
   echo "--- $(date -Is) start" >> "$LOG_FILE"
   # setsid: own session, so closing the terminal that started it doesn't stop it.
@@ -90,12 +90,12 @@ cmd_stop() {
 cmd_status() {
   local p
   if p="$(pid)"; then
-    if healthy; then info "running (pid $p), VS Code ready"; else warn "running (pid $p), VS Code starting"; fi
+    if healthy; then info "running (pid $p), editor ready"; else warn "running (pid $p), editor starting"; fi
     urls
   else
     warn "not running  (start it: thumbcode start)"
   fi
-  echo "  ${D}app:  $APP ($(cat "$APP/vendor/openvscode-server/.thumbcode-version" 2>/dev/null || echo 'VS Code not installed'))${N}"
+  echo "  ${D}app:  $APP ($(cat "$APP/vendor/openvscode-server/.thumbcode-version" 2>/dev/null || echo 'Thumbcode editor not installed'))${N}"
   echo "  ${D}data: $DATA${N}"
   echo "  ${D}log:  $LOG_FILE${N}"
 }
@@ -124,8 +124,8 @@ cmd_update() {
   rm -f "$tmp"; return $rc
 }
 
-cmd_update_vscode() {
-  bash "$APP/scripts/fetch-vscode.sh" "$APP/vendor/openvscode-server" --force
+cmd_update_editor() {
+  bash "$APP/scripts/fetch-editor.sh" "$APP/vendor/openvscode-server" --force
   pid >/dev/null && { cmd_stop; cmd_start; } || true
 }
 
@@ -136,13 +136,13 @@ ${B}Start Thumbcode automatically with the container${N}
 In a fat dev container the entrypoint (run as root) usually ends with
 "exec ... code-server". Add this just ${B}before${N} that line:
 
-${D}# ---- Thumbcode (mobile VS Code) as $(id -un), restarts if it crashes${N}
+${D}# ---- Thumbcode (mobile Thumbcode) as $(id -un), restarts if it crashes${N}
 setpriv --reuid=$(id -u) --regid=$(id -g) --init-groups \\
     env HOME="$HOME" USER=$(id -un) THUMBCODE_DATA_DIR="$DATA" \\
     sh -c 'while true; do "$SELF" run; sleep 3; done' \\
     >> "$LOG_FILE" 2>&1 &
 
-Everything it uses is under $HOME/.local (app, VS Code, data), so it
+Everything it uses is under $HOME/.local (app, Thumbcode, data), so it
 survives container rebuilds when ~/.local is a mounted volume.
 Without access to the entrypoint, start it by hand after a reboot:
   thumbcode start
@@ -287,8 +287,8 @@ EOF
 cmd_doctor() {
   local ok=1 node
   if node="$(find_node 2>/dev/null)" && [ -x "$APP/vendor/openvscode-server/bin/openvscode-server" ]; then
-    info "VS Code server $(cat "$APP/vendor/openvscode-server/.thumbcode-version" 2>/dev/null), bundled Node $("$node" -v)"
-  else warn "VS Code server missing → thumbcode update-vscode"; ok=0; fi
+    info "Thumbcode editor $(cat "$APP/vendor/openvscode-server/.thumbcode-version" 2>/dev/null), bundled Node $("$node" -v)"
+  else warn "Thumbcode editor missing → thumbcode update-editor"; ok=0; fi
   for d in "$APP" "$DATA"; do
     local t; t="$(findmnt -no TARGET -T "$d" 2>/dev/null || echo /)"
     if [ "$t" = "/" ]; then warn "$d is NOT on a mounted volume — lost when the container is rebuilt"; ok=0
@@ -321,7 +321,7 @@ cmd_import() {
 
 cmd_help() {
   cat <<EOF
-${B}thumbcode${N} — mobile-first VS Code on port $PORT
+${B}thumbcode${N} — mobile-first Thumbcode on port $PORT
 
   thumbcode start          start in the background (survives closing the terminal)
   thumbcode stop | restart
@@ -329,13 +329,13 @@ ${B}thumbcode${N} — mobile-first VS Code on port $PORT
   thumbcode logs [-f]      show / follow the log
   thumbcode run            run in the foreground (for entrypoints / supervisors)
   thumbcode config [K V]   show or set settings: host, folder, public_url, proxy_domain,
-                            auto_update (1 = update VS Code on every start), vscode_version
+                            auto_update (1 = update the editor on every start), editor_version
   thumbcode traefik <domain> [--ports] [--auth MIDDLEWARE | --user U --password P] [--upstream URL]
                             generate Traefik config (HTTPS + login) and listen for it
   thumbcode autostart      how to start it with the container
   thumbcode update         update Thumbcode from where it was installed
-  thumbcode update-vscode  update the bundled VS Code
-  thumbcode doctor         check VS Code, persistent volumes
+  thumbcode update-editor  update the bundled editor
+  thumbcode doctor         check the editor, persistent volumes
   thumbcode import [name|folder] [--only settings,keybindings,snippets,extensions]
                             bring settings & extensions over from code-server,
                             VS Code, Cursor, … (no name: list what was found)
@@ -348,8 +348,8 @@ c="${1:-help}"; shift || true
 case "$c" in
   start) cmd_start ;; stop) cmd_stop ;; restart) cmd_stop; cmd_start ;; status) cmd_status ;;
   logs|log) cmd_logs "$@" ;; run) cmd_run "$@" ;; config) cmd_config "$@" ;; traefik) cmd_traefik "$@" ;;
-  autostart) cmd_autostart ;; update) cmd_update ;; update-vscode) cmd_update_vscode ;;
+  autostart) cmd_autostart ;; update) cmd_update ;; update-editor) cmd_update_editor ;;
   doctor) cmd_doctor ;; import) cmd_import "$@" ;; uninstall) cmd_uninstall "$@" ;; help|-h|--help) cmd_help ;;
-  version|-v|--version) echo "thumbcode $(cd "$APP" && grep -o '"version": *"[^"]*"' package.json | cut -d'"' -f4), VS Code $(cat "$APP/vendor/openvscode-server/.thumbcode-version" 2>/dev/null)" ;;
+  version|-v|--version) echo "thumbcode $(cd "$APP" && grep -o '"version": *"[^"]*"' package.json | cut -d'"' -f4), Thumbcode editor $(cat "$APP/vendor/openvscode-server/.thumbcode-version" 2>/dev/null)" ;;
   *) cmd_help; exit 1 ;;
 esac

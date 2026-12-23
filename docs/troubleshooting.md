@@ -6,12 +6,12 @@ Thumbcode is already running. Find it and stop it:
 
 ```bash
 pgrep -af "server.js"          # or: ss -ltnp | grep 41739
-kill <pid>                     # stops VS Code and its terminals too
+kill <pid>                     # stops the editor and its terminals too
 ```
 
 ### "The workbench failed to connect to the server (Error: WebSocket close with status code 1006)"
 
-The page lost its connection to the VS Code server: the server restarted (container restart, update, `rs` in `npm run dev`), or a second Thumbcode was started on the **same data folder**. Two VS Code servers sharing one folder and connection token break each other's connections.
+The page lost its connection to the Thumbcode editor: the server restarted (container restart, update, `rs` in `npm run dev`), or a second Thumbcode was started on the **same data folder**. Two Thumbcode editors sharing one folder and connection token break each other's connections.
 
 The usual way that happened: running `npm run dev` (or `npm start`) **in a terminal inside Thumbcode**. Those terminals inherit Thumbcode's own `THUMBCODE_*` settings, including its data folder. Now:
 - a dev copy started there ignores the inherited settings and uses its own folder (`~/.local/share/thumbcode-dev`, port 3000, `127.0.0.1`)
@@ -19,15 +19,17 @@ The usual way that happened: running `npm run dev` (or `npm start`) **in a termi
 
 Reload the page after a restart; open files and unsaved changes come back.
 
-### `VS Code server not installed. Run: ./install.sh (or: npm run setup)`
+If it happens **every time** you open a page, the connection is being refused. Thumbcode logs each refusal with the reason (`websocket refused (403): origin … is not …`). One known cause, fixed in versions after 1.0.0: opening a Thumbcode through another Thumbcode's port address (for example a dev copy at `3000-code.example.com`). The forwarding Thumbcode rewrote the page's origin to `localhost`, and the receiving one refused it.
 
-`vendor/` is missing (it isn't committed to git). Installed copy: `thumbcode update-vscode`. Source checkout: `npm run setup`.
+### `Thumbcode editor not installed. Run: ./install.sh (or: npm run setup)`
 
-### Page shows "Starting VS Code…" forever
+`vendor/` is missing (it isn't committed to git). Installed copy: `thumbcode update-editor`. Source checkout: `npm run setup`.
+
+### Page shows "Starting Thumbcode…" forever
 
 The internal server can't start. Run with `THUMBCODE_DEBUG=1 npm start` to see its output. Common causes:
 - an unsupported CPU (only Linux x64/arm64/armhf)
-- a broken download: fix it with `npm run update-vscode`
+- a broken download: fix it with `npm run update-editor`
 
 ### Started from a code-server terminal and it stops when the terminal closes
 
@@ -85,7 +87,7 @@ Safari doesn't support `interactive-widget`. Thumbcode falls back to tracking th
 
 ### `Error loading webview: … Could not register service worker … The script resource is behind a redirect`
 
-VS Code registers each webview's service worker as a *module* worker, and browsers fetch module service workers **without cookies**. A login proxy in front of Thumbcode (Tinyauth, Authelia, oauth2-proxy, Cloudflare Access, …) therefore sees a signed-out request and redirects it to its sign-in page, which browsers refuse for service workers.
+The editor registers each webview's service worker as a *module* worker, and browsers fetch module service workers **without cookies**. A login proxy in front of Thumbcode (Tinyauth, Authelia, oauth2-proxy, Cloudflare Access, …) therefore sees a signed-out request and redirects it to its sign-in page, which browsers refuse for service workers.
 
 Thumbcode fixes this itself: `scripts/patch-webview.js` makes the webview register the worker as a classic script, which does send cookies. It serves webviews from a fresh `/__webview-2/…` URL, so browsers don't keep the old cached copy. Restart Thumbcode (`thumbcode restart`) and reload the page once.
 
@@ -98,8 +100,8 @@ Panels such as Claude Code's are webviews drawn in a separate layer over the sid
 ### Webviews (Markdown preview, extension panels) are blank
 
 - Use HTTPS or `localhost`. Webviews need a secure context (`crypto.subtle`, service workers).
-- Run `npm run update-vscode` to re-download and re-patch.
-- Look for the log line `webviews will use the Microsoft CDN: …`. It means the patch couldn't be applied to that VS Code version; webviews then load from `vscode-cdn.net`, which needs internet access.
+- Run `npm run update-editor` to re-download and re-patch.
+- Look for the log line `webviews will use the Microsoft CDN: …`. It means the patch couldn't be applied to that editor version; webviews then load from `vscode-cdn.net`, which needs internet access.
 
 ### An extension isn't in the marketplace
 
@@ -117,7 +119,7 @@ If your editor wasn't found, give its folder, for example `thumbcode import ~/.l
 
 ### An imported extension is missing
 
-The import log names each extension it couldn't bring over. Usually the extension needs a newer VS Code than the bundled one, and Open VSX has no older compatible version. Check for a newer VS Code (Command Palette → *Thumbcode: Check for Updates…*). openvscode-server releases follow VS Code's by a few weeks, so it may not be out yet. You can also install an older `.vsix` of the extension by hand. Reload the window after importing.
+The import log names each extension it couldn't bring over. Usually the extension needs a newer editor than the bundled one, and Open VSX has no older compatible version. Check for a newer editor (Command Palette → *Thumbcode: Check for Updates…*). openvscode-server releases follow the editor's by a few weeks, so it may not be out yet. You can also install an older `.vsix` of the extension by hand. Reload the window after importing.
 
 ### `https://3000-mobile.example.com` doesn't reach my app
 
@@ -132,14 +134,14 @@ Trust is stored per browser. Tap *Yes* once per device, or tick "Trust the autho
 
 ### Update problems
 
-- **"could not check: …" in Mobile Settings → Updates.** Thumbcode can't reach `api.github.com` (offline, or behind a firewall). Updating by hand needs the same access: `thumbcode update-vscode`.
-- **After an update the page says it lost the connection.** Reload it. The banner "VS Code was updated… Reload" does the same.
-- **An update broke something.** Pin the previous version and reinstall it: `thumbcode config vscode_version v1.xx.x && thumbcode update-vscode && thumbcode restart`. Its number is in the log, `thumbcode logs`.
-- **No update banner.** It shows once per version. Check by hand in ☰ → Updates…, or check whether `THUMBCODE_UPDATE_CHECK=0` or `THUMBCODE_VSCODE_VERSION` is set.
+- **"could not check: …" in Mobile Settings → Updates.** Thumbcode can't reach `api.github.com` (offline, or behind a firewall). Updating by hand needs the same access: `thumbcode update-editor`.
+- **After an update the page says it lost the connection.** Reload it. The banner "The editor was updated… Reload" does the same.
+- **An update broke something.** Pin the previous version and reinstall it: `thumbcode config editor_version v1.xx.x && thumbcode update-editor && thumbcode restart`. Its number is in the log, `thumbcode logs`.
+- **No update banner.** It shows once per version. Check by hand in ☰ → Updates…, or check whether `THUMBCODE_UPDATE_CHECK=0` or `THUMBCODE_EDITOR_VERSION` is set.
 
 ### The installer says "release not found" or falls back to the source
 
-`install.sh` downloads the release bundle for your CPU from GitHub Releases. If no release exists yet, or GitHub can't be reached, it warns and installs from the source instead (git clone or a GitHub tarball, then downloads VS Code itself). With `THUMBCODE_VERSION=vX.Y.Z` it stops instead, because you asked for that release. Check the tag on the [releases page](https://github.com/Anirban-dev/thumbcode/releases), or install from a downloaded bundle: `THUMBCODE_SOURCE=./thumbcode-linux-arm64.tar.gz bash install.sh`.
+`install.sh` downloads the release bundle for your CPU from GitHub Releases. If no release exists yet, or GitHub can't be reached, it warns and installs from the source instead (git clone or a GitHub tarball, then downloads the editor itself). With `THUMBCODE_VERSION=vX.Y.Z` it stops instead, because you asked for that release. Check the tag on the [releases page](https://github.com/Anirban-dev/thumbcode/releases), or install from a downloaded bundle: `THUMBCODE_SOURCE=./thumbcode-linux-arm64.tar.gz bash install.sh`.
 
 ### A Docker image doesn't exist for my CPU
 
