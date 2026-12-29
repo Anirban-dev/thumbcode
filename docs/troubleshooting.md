@@ -137,7 +137,8 @@ Trust is stored per browser. Tap *Yes* once per device, or tick "Trust the autho
 - **"could not check: …" in Mobile Settings → Updates.** Thumbcode can't reach `api.github.com` (offline, or behind a firewall). Updating by hand needs the same access: `thumbcode update-editor`.
 - **After an update the page says it lost the connection.** Reload it. The banner "The editor was updated… Reload" does the same.
 - **An update broke something.** Pin the previous version and reinstall it: `thumbcode config editor_version v1.xx.x && thumbcode update-editor && thumbcode restart`. Its number is in the log, `thumbcode logs`.
-- **No update banner.** It shows once per version. Check by hand in ☰ → Updates…, or check whether `THUMBCODE_UPDATE_CHECK=0` or `THUMBCODE_EDITOR_VERSION` is set.
+- **A Thumbcode update from GitHub broke something.** ☰ → Updates… → **Back to the installed version**. If the page doesn't open: start with `THUMBCODE_UPDATE_BRANCH=off`, or delete `app/` in the data folder and restart.
+- **No update banner.** It shows once per version, and pushes are checked every 30 minutes. Check by hand in ☰ → Updates…, or check whether `THUMBCODE_UPDATE_CHECK=0` or `THUMBCODE_EDITOR_VERSION` is set.
 
 ### The installer says "release not found" or falls back to the source
 

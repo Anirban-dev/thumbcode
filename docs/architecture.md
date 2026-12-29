@@ -161,14 +161,21 @@ The Thumbcode editor is openvscode-server in `vendor/openvscode-server`, downloa
 - **Version watch.** A 10-second check compares `.thumbcode-version` with the version the editor was started on, and restarts the editor when they differ. This catches updates from the CLI and from the other instance sharing the checkout.
 - **Auto-update.** It runs the fetch script in `main()` before `startEditor()`.
 - **Thumbcode updates.** `updateApp()` starts `thumbcode update` detached, so it outlives the server it replaces. Its output goes to `<data>/update.log`. `thumbcode update` runs a temporary copy of `install.sh` with the saved source (normally `release`: the newest release bundle, which brings its own tested editor).
+- **Push updates** (`scripts/app-update.js`). `check()` compares the git blob hash of every app file (`APP_PATHS`) with the branch's tree on GitHub, so no commit needs to be recorded at install time. `install()` unpacks the commit into `<data>/app/<commit>`, starts it once on a spare port (`trial()`), and writes `current.json`. At start, the installed `server.js` (`BASE_DIR`) finds that file and loads the pushed `server.js` in the same process; the editor still comes from `BASE_DIR`. `current.json` holds a hash of the base's files, so a new image or reinstall wins. `restartSelf()` uses `process.execve`, which keeps the pid, so pid files, containers and systemd don't notice.
 
 Endpoints:
 - `GET /__thumbcode/api/update` returns the status, the current job and its log.
 - `POST api/update/check` checks now.
-- `POST api/update {"target":"editor"|"thumbcode"}` starts an update.
+- `POST api/update {"target":"editor"|"thumbcode"|"push"|"installed"}` starts an update (`push`: the newest push; `installed`: back to the installed copy).
 - `POST api/update/auto {"on":bool}` turns auto-update on or off.
 
-`/__thumbcode/health` reports the running editor version. `mobile.js` polls it and offers a reload when it changes.
+`/__thumbcode/health` reports the running editor version and pushed commit (`app`). `mobile.js` polls it and offers a reload when it changes.
+
+## Page title
+
+The browser tab shows the open folder's name. `mobile.js` sets a default for the editor's `window.title` setting (`${dirty}${rootName}`; on phones the file name follows, because the drawer closes when the title changes). A `window.title` in your settings wins.
+
+In an installed app (PWA), Chrome and Edge build the window and taskbar title themselves: with one window they ignore the page title and show only the app's name, unless the page has `<meta name="application-title">`. `syncTitle()` keeps that tag equal to the title, which gives "Thumbcode - folder". The "Thumbcode - " part comes from the browser and can't be removed by the page.
 
 ## Releases and images
 

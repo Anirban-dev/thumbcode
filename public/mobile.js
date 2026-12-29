@@ -20,6 +20,26 @@
   const PHONE_AT_LOAD = wantPhone();
   document.documentElement.classList.toggle('pk-phone', PHONE_AT_LOAD);
 
+  // The folder's name from the address until the editor sets the title. An
+  // installed app (PWA) gets it from <meta name="application-title"> instead:
+  // Chrome and Edge ignore the page title of an app with a single window and
+  // show "<app name> - <application-title>" in the title bar and taskbar.
+  const NO_FOLDER_TITLE = 'OpenVSCode Server'; // the editor's title when nothing is open
+  function syncTitle() {
+    if (document.title === NO_FOLDER_TITLE) document.title = 'Thumbcode';
+    let m = document.querySelector('meta[name="application-title"]');
+    if (!m) { m = document.createElement('meta'); m.name = 'application-title'; document.head.append(m); }
+    const t = document.title === 'Thumbcode' ? '' : document.title;
+    if (m.content !== t) m.content = t;
+  }
+  {
+    const q = new URLSearchParams(location.search);
+    const open = (q.get('folder') || q.get('workspace') || '').replace(/\/+$/, '');
+    document.title = open.split('/').pop().replace(/\.code-workspace$/, '') || 'Thumbcode';
+    syncTitle();
+    new MutationObserver(syncTitle).observe(document.head, { childList: true, characterData: true, subtree: true });
+  }
+
   let WEBVIEW_PRE = ''; // .../webview/browser/pre/ (absolute), for the worker below
   try {
     const meta = document.getElementById('vscode-workbench-web-configuration');
@@ -32,10 +52,13 @@
       conf.webviewEndpoint = location.origin + '/__webview-3' + conf.webviewEndpoint;
     }
     if (conf.webviewEndpoint && conf.webviewEndpoint.startsWith(location.origin)) WEBVIEW_PRE = conf.webviewEndpoint.replace(/\/?$/, '/');
-    if (PHONE_AT_LOAD) {
-      const phone = JSON.parse((SCRIPT && SCRIPT.dataset.phoneDefaults) || '{}');
-      conf.configurationDefaults = Object.assign({}, phone, conf.configurationDefaults);
-    }
+    // The page title (browser tab, taskbar) is the open folder's name; your own
+    // "window.title" setting wins. Phones also get the file name: the drawer
+    // closes when the title changes (see setupPhone).
+    const phone = PHONE_AT_LOAD ? JSON.parse((SCRIPT && SCRIPT.dataset.phoneDefaults) || '{}') : {};
+    conf.configurationDefaults = Object.assign({
+      'window.title': PHONE_AT_LOAD ? '${rootName}${separator}${activeEditorShort}' : '${dirty}${rootName}',
+    }, phone, conf.configurationDefaults);
     const confText = JSON.stringify(conf);
     meta.setAttribute('data-settings', confText);
     // Ports, like code-server: Thumbcode detects servers started in the terminal
@@ -1554,22 +1577,32 @@
     const status = u.pinned ? `pinned to ${u.pinned} (THUMBCODE_EDITOR_VERSION)`
       : u.available ? `Thumbcode editor ${u.latest} is available`
         : u.latest ? 'up to date' : u.error ? `could not check: ${u.error}` : 'not checked yet';
-    const pcStatus = u.appAvailable ? `${u.appLatest} is available` : u.appLatest ? 'up to date' : 'no release info';
+    const p = u.push || {};
+    const link = (href, text) => h('a', { href, target: '_blank', rel: 'noopener' }, text);
+    const pcStatus = p.available ? 'a new push is on GitHub' : u.appAvailable ? `${u.appLatest} is available`
+      : p.error ? `could not check: ${p.error}` : p.checkedAt || u.appLatest ? 'up to date' : 'not checked yet';
     box.append(h('p', {}, h('b', {}, `Thumbcode editor ${u.current || '?'}`), ` · ${status}`),
-      h('p', {}, h('b', {}, `Thumbcode ${u.appVersion || '?'}`), ` · ${pcStatus}`,
-        u.appAvailable && u.appUrl ? ' · ' : '', u.appAvailable && u.appUrl ? h('a', { href: u.appUrl, target: '_blank', rel: 'noopener' }, 'what\'s new') : ''),
-      h('p', { class: 'pk-help' }, `Checked ${ago(u.checkedAt)}. Sources: github.com/gitpod-io/openvscode-server and the Thumbcode releases.`));
+      h('p', {}, h('b', {}, `Thumbcode ${u.appVersion || '?'}${p.current ? ` (${p.current.slice(0, 7)})` : ''}`), ` · ${pcStatus}`,
+        !p.available && u.appAvailable && u.appUrl ? ' · ' : '', !p.available && u.appAvailable && u.appUrl ? link(u.appUrl, 'what\'s new') : ''));
+    if (p.available) {
+      box.append(h('p', {}, `“${p.message}”${p.version ? ` · version ${p.version}` : ''} · pushed ${ago(Date.parse(p.date))} · `,
+        link(`https://github.com/${p.repo}/${p.current ? `compare/${p.current}...${p.commit}` : `commits/${p.branch}`}`, 'what\'s new')));
+    }
+    box.append(h('p', { class: 'pk-help' }, `Checked ${ago(Math.max(u.checkedAt, p.checkedAt || 0))}. Sources: github.com/gitpod-io/openvscode-server and ${p.blocker ? 'the Thumbcode releases' : `github.com/${p.repo} (${p.branch})`}.`));
     const logBox = h('pre', { class: 'pk-log hidden' });
     const row = h('div', { class: 'pk-row' });
     const check = h('button', { class: 'pk-btn pk-ghost', onclick: async () => { check.disabled = true; check.textContent = 'Checking…'; try { await api('api/update/check', {}); } catch (e) { toast(e.message); } loadUpdates(box); } }, 'Check now');
     row.append(check);
+    if (p.available) row.append(h('button', { class: 'pk-btn', onclick: () => startUpdate('push', box) }, 'Update Thumbcode'));
+    if (p.current) row.append(h('button', { class: 'pk-btn pk-ghost', onclick: () => startUpdate('installed', box) }, 'Back to the installed version'));
     if (u.updateVia) {
-      box.append(row, h('p', { class: 'pk-help' }, `${u.available || u.appAvailable ? 'To update' : 'Updates come with'} ${u.updateVia}`));
+      box.append(row, h('p', { class: 'pk-help' }, `${u.available ? 'To update the editor' : 'Editor updates come with'}${u.available ? ':' : ''} ${u.updateVia}`), logBox);
+      if (u.job && u.job.running) followUpdate(box, logBox);
       return;
     }
     if (u.available) row.append(h('button', { class: 'pk-btn', onclick: () => startUpdate('editor', box) }, `Update to ${u.latest}`));
-    if (u.installed) row.append(h('button', { class: u.appAvailable ? 'pk-btn' : 'pk-btn pk-ghost', onclick: () => startUpdate('thumbcode', box) }, u.appAvailable ? `Update Thumbcode to ${u.appLatest}` : 'Reinstall Thumbcode'));
-    else if (u.appAvailable) box.append(h('p', { class: 'pk-help' }, 'This copy runs from a source folder: update it with git pull, then restart (or install a release with install.sh).'));
+    if (u.installed && !p.available) row.append(h('button', { class: u.appAvailable ? 'pk-btn' : 'pk-btn pk-ghost', onclick: () => startUpdate('thumbcode', box) }, u.appAvailable ? `Update Thumbcode to ${u.appLatest}` : 'Reinstall Thumbcode'));
+    else if (!u.installed && u.appAvailable) box.append(h('p', { class: 'pk-help' }, 'This copy runs from a source folder: update it with git pull, then restart (or install a release with install.sh).'));
     const auto = h('input', { type: 'checkbox', checked: u.autoUpdate, disabled: u.autoUpdateFromEnv || !!u.pinned });
     auto.addEventListener('change', async () => { try { await api('api/update/auto', { on: auto.checked }); toast(auto.checked ? 'The editor updates itself when Thumbcode starts' : 'Automatic updates off'); } catch (e) { toast(e.message); } });
     box.append(row,
@@ -1581,7 +1614,8 @@
 
   async function startUpdate(target, box) {
     if (target === 'editor' && !confirm('Update the Thumbcode editor now? It restarts; your terminals restart too.')) return;
-    if (target === 'thumbcode' && !confirm('Update Thumbcode now? It stops and starts again; terminals restart.')) return;
+    if (target === 'installed' && !confirm('Go back to the Thumbcode version that was installed? It restarts; your terminals restart too.')) return;
+    if ((target === 'thumbcode' || target === 'push') && !confirm('Update Thumbcode now? It stops and starts again; terminals restart.')) return;
     try { await api('api/update', { target }); } catch (e) { return toast('Update failed: ' + e.message); }
     const logBox = box.querySelector('.pk-log');
     box.querySelectorAll('button').forEach((b) => { b.disabled = true; });
@@ -1590,9 +1624,21 @@
 
   function followUpdate(box, logBox) {
     logBox.classList.remove('hidden');
+    let ownUpdate = '';
     const t = setInterval(async () => {
-      let u; try { u = await api('api/update'); } catch { logBox.textContent += '\n(reconnecting…)'; return; }
+      let u; try { u = await api('api/update'); } catch { if (!/reconnecting…\)$/.test(logBox.textContent)) logBox.textContent += '\n(reconnecting…)'; return; }
       const j = u.job || {};
+      // Thumbcode itself restarted: its job is gone, and this page is the old one.
+      if (!u.job && ownUpdate) {
+        clearInterval(t);
+        const done = ownUpdate === 'push' ? !!u.push.current : !u.push.current;
+        if (!done) { toast('The update did not start; the installed version is running'); loadUpdates(box); return; }
+        logBox.textContent += '\nDone.';
+        reloadBanner(`Thumbcode was updated${u.push.current ? ` to ${u.push.current.slice(0, 7)}` : ''}. Reload to use it.`);
+        logBox.after(h('button', { class: 'pk-btn', onclick: () => location.reload() }, 'Reload now'));
+        return;
+      }
+      if (j.target === 'push' || j.target === 'installed') ownUpdate = j.target;
       logBox.textContent = (j.log || []).join('\n'); logBox.scrollTop = logBox.scrollHeight;
       if (j.running) return;
       clearInterval(t);
@@ -1611,22 +1657,27 @@
     const tick = async () => {
       let hz; try { hz = await (await fetch(BASE + 'health', { credentials: 'same-origin' })).json(); } catch { return; }
       if (!hz.version) return;
-      if (!loaded) loaded = hz.version;
-      else if (hz.version !== loaded && !document.getElementById('pk-banner')) reloadBanner(`The editor was updated to ${hz.version}. Reload to use it.`);
+      const now = hz.version + ' ' + (hz.app || '');
+      if (!loaded) loaded = now;
+      else if (now !== loaded && !document.getElementById('pk-banner')) reloadBanner('Thumbcode was updated. Reload to use it.');
     };
     tick(); setInterval(tick, 60000);
-    setTimeout(async () => {
+    const offer = async () => {
+      if (document.visibilityState !== 'visible') return;
       let u; try { u = await api('api/update'); } catch { return; }
-      // A Thumbcode release brings its own tested editor, so it wins.
-      const pc = u.appAvailable;
-      const key = pc ? 'thumbcode-' + u.appLatest : u.latest;
-      if (!(pc || u.available) || localStorage.getItem('pk-update-seen') === key || document.getElementById('pk-banner')) return;
+      // A push first (it can always be installed from here), then a Thumbcode
+      // release (it brings its own tested editor), then the editor.
+      const push = u.push && u.push.available;
+      const pc = push || u.appAvailable;
+      const key = push ? 'push-' + u.push.commit : pc ? 'thumbcode-' + u.appLatest : u.latest;
+      if (!(pc || u.available) || (u.job && u.job.running) || localStorage.getItem('pk-update-seen') === key || document.getElementById('pk-banner')) return;
       const b = h('div', { id: 'pk-banner', class: 'tc-ui' },
-        h('span', {}, pc ? `Thumbcode ${u.appLatest} is available (you have ${u.appVersion}).` : `Thumbcode editor ${u.latest} is available (you have ${u.current}).`),
+        h('span', {}, push ? `Thumbcode update on GitHub: “${u.push.message}”` : pc ? `Thumbcode ${u.appLatest} is available (you have ${u.appVersion}).` : `Thumbcode editor ${u.latest} is available (you have ${u.current}).`),
         h('button', { class: 'pk-btn', onclick: () => { b.remove(); openSettings('updates'); } }, 'Update…'),
         h('button', { class: 'pk-btn pk-ghost', onclick: () => { localStorage.setItem('pk-update-seen', key); b.remove(); } }, 'Later'));
       document.body.append(keepFocus(b));
-    }, 15000);
+    };
+    setTimeout(offer, 15000); setInterval(offer, 10 * 60000);
   }
 
   /* ================================================================ */

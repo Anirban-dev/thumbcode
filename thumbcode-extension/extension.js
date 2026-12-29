@@ -91,6 +91,15 @@ async function runImport(output) {
 async function checkForUpdates(output) {
   const u = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: 'Thumbcode: checking for updates…' }, () => api('api/update/check', {}));
   const pcNote = u.appAvailable ? ` Thumbcode ${u.appLatest} is out (you have ${u.appVersion}).` : '';
+  const push = u.push || {};
+  if (push.available || (u.updateVia && push.current)) {
+    const UPDATE = 'Update Thumbcode', BACK = 'Back to the Installed Version';
+    const act = await vscode.window.showInformationMessage(
+      push.available ? `A Thumbcode update is on GitHub: “${push.message}”. Updating restarts Thumbcode; terminals restart.` : `Thumbcode ${u.appVersion} (${push.current.slice(0, 7)}) is up to date.`,
+      ...(push.available ? [UPDATE] : []), ...(push.current ? [BACK] : []));
+    if (act) await runUpdate(act === UPDATE ? 'push' : 'installed', output);
+    return;
+  }
   if (u.updateVia) {
     vscode.window.showInformationMessage((u.available
       ? `Thumbcode editor ${u.latest} is available (you have ${u.current}).`
@@ -112,7 +121,10 @@ async function checkForUpdates(output) {
     vscode.window.showInformationMessage(r.autoUpdate ? 'The Thumbcode editor now updates itself when Thumbcode starts.' : 'Automatic updates are off.');
     return;
   }
-  const target = act.includes('editor') ? 'editor' : 'thumbcode';
+  await runUpdate(act.includes('editor') ? 'editor' : 'thumbcode', output);
+}
+
+async function runUpdate(target, output) {
   await api('api/update', { target });
   output.clear(); output.show(true);
   // The editor (this extension host too) restarts during the update; the page

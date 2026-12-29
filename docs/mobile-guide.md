@@ -170,7 +170,7 @@ These are saved per device, in the browser:
 - **Key rows:** one row per line, with keys separated by spaces (tokens below)
 - **Key height**, **arrow cluster**, **hold-to-repeat**, **vibration**, **edge swipes**
 - **Layout:** automatic by screen width (default), always phone, or always desktop
-- **Updates:** the Thumbcode editor version, Check now, **Update**, Update Thumbcode, and a switch to update automatically when Thumbcode starts (also in the menu as **Updates…**)
+- **Updates:** the Thumbcode editor version, Check now, **Update**, **Update Thumbcode** (the newest push to GitHub), going back to the installed version, and a switch to update automatically when Thumbcode starts (also in the menu as **Updates…**)
 - **Import:** bring settings and extensions over from code-server, VS Code, Cursor and others on the same machine (also in the menu as **Import…**)
 - **About & uninstall:** versions and paths. On an installed copy, the button that removes Thumbcode is here (and only here, so it isn't tapped by accident)
 

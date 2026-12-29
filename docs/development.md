@@ -69,6 +69,7 @@ Then use `mykey` in a row via ☰ → Mobile Settings.
 | `scripts/docker-entrypoint.sh`, `Dockerfile`, `deploy/` | Container |
 | `bin/thumbcode` | The installed CLI (bash): start/stop/status/logs/config/traefik/import/uninstall/update/doctor |
 | `install.sh` | Installer. Its `FILES=` list says which top-level paths ship; update it and the `Dockerfile` `COPY` lines when you add one. |
+| `scripts/app-update.js` | Updates from GitHub pushes: check, download, trial start, select ([configuration](configuration.md#updates-from-pushes)) |
 | `docs/` | User docs. [architecture.md](architecture.md) explains *why* things are done the way they are. Read it before changing the phone layout, webviews or the proxy. |
 
 

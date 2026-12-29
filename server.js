@@ -27,6 +27,7 @@ const crypto = require('crypto');
 const { spawn } = require('child_process');
 const { patchWebview } = require('./scripts/patch-webview');
 const importer = require('./scripts/import-data');
+const appUpdate = require('./scripts/app-update');
 
 /* ------------------------------------------------------------------ */
 /* Configuration                                                        */
@@ -53,6 +54,29 @@ const HOST = process.env.THUMBCODE_HOST || '127.0.0.1';
 // in fat dev containers ~/.local is usually a persistent mount.
 const DATA_DIR = process.env.THUMBCODE_DATA_DIR ||
   path.join(process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share'), DEV ? 'thumbcode-dev' : 'thumbcode');
+
+// Updates from GitHub pushes (scripts/app-update.js): the installed copy runs
+// the pushed one from the data folder, if there is one. BASE_DIR is always the
+// installed copy: it has the bundled editor. THUMBCODE_UPDATE_BRANCH=off turns
+// this off, also as the way back if a push ever breaks Thumbcode.
+const BASE_DIR = process.env.THUMBCODE_BASE_DIR || __dirname;
+delete process.env.THUMBCODE_BASE_DIR;
+const UPDATE_BRANCH = process.env.THUMBCODE_UPDATE_BRANCH || 'main';
+const PUSH_BLOCKER = UPDATE_BRANCH === 'off' ? 'turned off (THUMBCODE_UPDATE_BRANCH=off)'
+  : DEV || fs.existsSync(path.join(BASE_DIR, '.git')) ? 'this copy runs from a source folder: update it with git pull, then restart'
+    : typeof process.execve !== 'function' ? 'update the editor first (its Node is too old)' : '';
+const PUSHED = PUSH_BLOCKER || process.env.THUMBCODE_TRIAL ? null : appUpdate.current(BASE_DIR, DATA_DIR);
+if (PUSHED && require.main === module && BASE_DIR === __dirname && !process.argv.some((a) => a === '--import' || a === '--uninstall')) {
+  try {
+    process.env.THUMBCODE_BASE_DIR = BASE_DIR;
+    require('module')._load(path.join(PUSHED.dir, 'server.js'), null, true); // as the main module, same process
+    return;
+  } catch (e) {
+    console.error(`Thumbcode: the update ${PUSHED.commit.slice(0, 7)} does not load; running the installed version.`, e);
+    delete process.env.THUMBCODE_BASE_DIR;
+  }
+}
+
 const DEFAULT_FOLDER = process.env.THUMBCODE_FOLDER || os.homedir();
 const PUBLIC_URL = (process.env.THUMBCODE_PUBLIC_URL || '').replace(/\/+$/, '');
 // Port subdomains, like code-server's --proxy-domain: with
@@ -64,7 +88,7 @@ const PROXY_DOMAINS = (process.env.THUMBCODE_PROXY_DOMAIN || '').split(',').map(
 const PROXY_DOMAIN_RES = PROXY_DOMAINS.map((d) => new RegExp('^' + d.split('{{port}}').map((part) => part
   .split('{{host}}').map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.+')).join('(\\d{1,5})') + '$', 'i'));
 
-const EDITOR_DIR = path.join(__dirname, 'vendor', 'openvscode-server');
+const EDITOR_DIR = path.join(BASE_DIR, 'vendor', 'openvscode-server');
 const EDITOR_BIN = path.join(EDITOR_DIR, 'bin', 'openvscode-server');
 const SERVER_DATA_DIR = path.join(DATA_DIR, 'editor');
 const EXTENSIONS_DIR = path.join(DATA_DIR, 'extensions');
@@ -163,10 +187,10 @@ async function startEditor() {
     console.error('\nThumbcode editor not installed. Run:  ./install.sh  (or: npm run setup)\n');
     process.exit(1);
   }
-  installBuiltinExtension();
+  if (!process.env.THUMBCODE_TRIAL) installBuiltinExtension(); // (a trial must not touch the shared editor)
   runningVersion = editorVersionOnDisk();
   swVersionCache = null; // re-read from this Thumbcode
-  const patched = patchWebview(EDITOR_DIR);
+  const patched = process.env.THUMBCODE_TRIAL ? { ok: true } : patchWebview(EDITOR_DIR);
   if (!patched.ok) log('webview patch incomplete:', patched.reason);
   editorPort = await freePort();
   editorReady = false;
@@ -406,12 +430,12 @@ function readBody(req, limit = 64 * 1024) {
 // install.sh puts the app in <prefix>/lib/thumbcode and the command in
 // <prefix>/bin/thumbcode. A plain checkout (npm start) is not "installed".
 function installInfo() {
-  const app = fs.realpathSync(__dirname);
+  const app = fs.realpathSync(BASE_DIR);
   const lib = path.dirname(app);
   const installed = path.basename(app) === 'thumbcode' && path.basename(lib) === 'lib' &&
     fs.existsSync(path.join(app, '.thumbcode-source'));
   let version = '', editor = '';
-  try { version = JSON.parse(fs.readFileSync(path.join(app, 'package.json'), 'utf8')).version; } catch {}
+  try { version = JSON.parse(fs.readFileSync(path.join(__dirname, 'package.json'), 'utf8')).version; } catch {}
   try { editor = fs.readFileSync(path.join(EDITOR_DIR, '.thumbcode-version'), 'utf8').trim(); } catch {}
   return { installed, app, prefix: path.dirname(lib), data: DATA_DIR, version, editor };
 }
@@ -431,7 +455,7 @@ function uninstallFiles(purge) {
   if (inside(cmd, info.app)) rm(cmd);
 
   for (const d of [info.app + '.new', info.app + '.old', info.app]) if (fs.existsSync(d)) rm(d);
-  if (purge) { if (fs.existsSync(DATA_DIR)) rm(DATA_DIR); } else fs.rmSync(path.join(DATA_DIR, 'thumbcode.pid'), { force: true });
+  if (purge) { if (fs.existsSync(DATA_DIR)) rm(DATA_DIR); } else for (const f of ['thumbcode.pid', 'app']) fs.rmSync(path.join(DATA_DIR, f), { recursive: true, force: true });
   return { removed, kept: purge ? null : DATA_DIR };
 }
 
@@ -466,7 +490,7 @@ async function handleApi(req, res, sub) {
     return;
   }
   if (sub === 'health') {
-    return send(res, editorReady ? 200 : 503, { ok: editorReady, editor: editorReady ? 'ready' : 'starting', version: runningVersion });
+    return send(res, editorReady ? 200 : 503, { ok: editorReady, editor: editorReady ? 'ready' : 'starting', version: runningVersion, app: RUNNING_COMMIT });
   }
 
   // Link that opens the import dialog (PCs have no ☰ menu).
@@ -511,6 +535,11 @@ async function handleApi(req, res, sub) {
     if (sub === 'api/update' && req.method === 'POST') {
       if (updateJob && updateJob.running) return send(res, 409, { error: 'an update is already running' });
       const body = JSON.parse((await readBody(req)) || '{}');
+      if (body.target === 'push' || body.target === 'installed') {
+        if (PUSH_BLOCKER) return send(res, 409, { error: PUSH_BLOCKER });
+        updateFromPush(body.target);
+        return send(res, 202, updateInfo());
+      }
       if (updateBlocker()) return send(res, 409, { error: 'update with ' + updateBlocker() });
       if (body.target === 'thumbcode') updateApp(); else updateEditor();
       return send(res, 202, updateInfo());
@@ -574,7 +603,7 @@ async function latestRelease(repo) {
 // One check covers both: the newest openvscode-server (the editor) and the
 // newest Thumbcode release (which also brings the editor it was tested with).
 async function checkUpdate() {
-  const [vs, pc] = await Promise.allSettled([latestRelease('gitpod-io/openvscode-server'), latestRelease(THUMBCODE_GITHUB)]);
+  const [vs, pc] = await Promise.allSettled([latestRelease('gitpod-io/openvscode-server'), latestRelease(THUMBCODE_GITHUB), checkPush()]);
   const errors = [];
   if (vs.status === 'fulfilled' && vs.value) updateCheck.latest = plainVersion(vs.value.tag_name);
   else if (vs.status === 'rejected') errors.push(vs.reason.message);
@@ -584,9 +613,67 @@ async function checkUpdate() {
   } else errors.push(pc.reason.message);
   updateCheck.checkedAt = Date.now();
   updateCheck.error = errors.join('; ');
-  state.update = { latest: updateCheck.latest, appLatest: updateCheck.appLatest, appUrl: updateCheck.appUrl, checkedAt: updateCheck.checkedAt };
+  state.update = { ...state.update, latest: updateCheck.latest, appLatest: updateCheck.appLatest, appUrl: updateCheck.appUrl, checkedAt: updateCheck.checkedAt };
   saveState();
   return updateCheck;
+}
+
+// The newest push to GitHub (THUMBCODE_UPDATE_BRANCH), compared file by file
+// with the running copy. `against` ties the saved result to that copy.
+const RUNNING_COMMIT = PUSHED && __dirname !== BASE_DIR ? PUSHED.commit : '';
+const RUNNING_FILES = PUSH_BLOCKER ? '' : appUpdate.fingerprint(__dirname);
+let push = saved.push && saved.push.against === RUNNING_FILES ? saved.push : { checkedAt: 0 };
+async function checkPush() {
+  if (PUSH_BLOCKER) return;
+  try { push = { ...await appUpdate.check(THUMBCODE_GITHUB, UPDATE_BRANCH, __dirname), against: RUNNING_FILES }; } catch (e) { push.error = e.message; }
+  push.checkedAt = Date.now();
+  state.update = { ...state.update, push };
+  saveState();
+}
+function pushInfo() {
+  return {
+    blocker: PUSH_BLOCKER, branch: UPDATE_BRANCH, repo: THUMBCODE_GITHUB,
+    current: RUNNING_COMMIT, currentMessage: RUNNING_COMMIT ? PUSHED.message : '',
+    available: !PUSH_BLOCKER && push.changed > 0,
+    commit: push.commit || '', message: push.message || '', date: push.date || '', version: push.version || '',
+    checkedAt: push.checkedAt, error: push.error || '',
+  };
+}
+
+// target "push": install the newest push. "installed": back to the installed copy.
+async function updateFromPush(target) {
+  const job = updateJob = { target, running: true, ok: false, log: [] };
+  const add = (l) => { job.log.push(l); log(`[update] ${l}`); };
+  try {
+    if (target === 'push') {
+      await checkPush();
+      if (push.error) throw new Error(push.error);
+      if (!push.changed) { add('Already up to date.'); job.ok = true; job.running = false; return; }
+      const dir = await appUpdate.install({ repo: THUMBCODE_GITHUB, push, base: BASE_DIR, running: __dirname, dataDir: DATA_DIR, log: add });
+      state.update = { ...state.update, push: { ...push, changed: 0, against: appUpdate.fingerprint(dir) } }; // up to date after the restart
+      saveState();
+    } else appUpdate.reset(DATA_DIR);
+    add('Restarting Thumbcode…');
+    await new Promise((r) => setTimeout(r, 2000)); // pages fetch this log line first
+    await restartSelf();
+  } catch (e) {
+    add('Update failed, nothing was changed: ' + e.message);
+    job.running = false;
+  }
+}
+
+// Replaces this process with a fresh one: same pid, arguments and environment,
+// so it works the same under `thumbcode start`, a container and systemd.
+async function restartSelf() {
+  stopping = true;
+  const me = child;
+  if (me) {
+    const gone = new Promise((r) => me.once('exit', r));
+    killEditor('SIGTERM');
+    await Promise.race([gone, new Promise((r) => setTimeout(r, 4000))]);
+    try { process.kill(-me.pid, 'SIGKILL'); } catch { /* all gone */ }
+  }
+  process.execve(process.execPath, [process.execPath, ...process.execArgv, ...process.argv.slice(1)], process.env);
 }
 
 // Can this process replace the editor folder? Not in the Docker image (it
@@ -608,6 +695,7 @@ function updateInfo() {
     installed: info.installed, appVersion: info.version,
     appLatest: updateCheck.appLatest, appUrl: updateCheck.appUrl,
     appAvailable: !!updateCheck.appLatest && newer(updateCheck.appLatest, info.version),
+    push: pushInfo(),
     job: updateJob && { target: updateJob.target, running: updateJob.running, ok: updateJob.ok, log: updateJob.log.slice(-200) },
   };
 }
@@ -660,6 +748,10 @@ if (require.main === module && !process.argv.some((a) => a === '--import' || a =
   const due = () => Date.now() - updateCheck.checkedAt > 24 * 3600_000;
   setTimeout(() => { if (due()) checkUpdate(); }, 60_000).unref();
   setInterval(() => { if (due()) checkUpdate(); }, 3600_000).unref();
+  // Pushes: every half hour, and soon after a start.
+  const pushDue = () => { if (!PUSH_BLOCKER && Date.now() - push.checkedAt > 29 * 60_000) checkPush(); };
+  setTimeout(pushDue, 10_000).unref();
+  setInterval(pushDue, 30 * 60_000).unref();
 }
 
 /* ------------------------------------------------------------------ */

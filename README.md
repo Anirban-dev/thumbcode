@@ -57,7 +57,7 @@ It downloads the **release bundle** for your CPU from [GitHub Releases](https://
 - installs the bundle and the `thumbcode` command
 - starts Thumbcode on port **41739**
 
-Running it again (or `thumbcode update`, or ☰ → Updates… in the UI) updates Thumbcode. Your settings and extensions stay.
+Running it again (or `thumbcode update`, or ☰ → Updates… in the UI) updates Thumbcode. The UI also offers every push to `main`, in Docker too. Your settings and extensions stay.
 
 ### Docker images
 

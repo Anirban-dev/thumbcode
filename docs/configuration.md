@@ -22,10 +22,11 @@ Thumbcode needs no configuration. Everything below is optional and set through e
 | `THUMBCODE_PROXY_DOMAIN` | – | Port subdomains, like code-server's `--proxy-domain`. With `{{port}}-mobile.example.com`, `https://3000-mobile.example.com` shows the app on port 3000. A plain domain (`example.com`) means `{{port}}.example.com`. Several are allowed, separated by commas. Set it with `thumbcode config proxy_domain …` or `thumbcode traefik <domain> --ports`. See [dev servers](dev-servers.md#c-thumbcodes-own-port-subdomains). |
 | `THUMBCODE_EDITOR_VERSION` | latest | For `npm run setup`: install a specific openvscode-server release, e.g. `v1.109.5` |
 | `THUMBCODE_AUTO_UPDATE` | – (off; the UI switch decides) | `1`: update the editor whenever Thumbcode starts. `0`: never. See [Updating](#updating). |
-| `THUMBCODE_UPDATE_CHECK` | `1` | `0` turns off the daily check for a new editor and a new Thumbcode release |
-| `THUMBCODE_GITHUB` | `Anirban-dev/thumbcode` | GitHub repo (owner/name) that releases come from: used by the installer and the update check. For forks. |
+| `THUMBCODE_UPDATE_CHECK` | `1` | `0` turns off the checks for a new editor, a new Thumbcode release and new pushes |
+| `THUMBCODE_UPDATE_BRANCH` | `main` | Branch whose pushes the UI offers as updates. `off`: no push updates, and an installed push is ignored (the way back if one breaks Thumbcode). See [Updating](#updating). |
+| `THUMBCODE_GITHUB` | `Anirban-dev/thumbcode` | GitHub repo (owner/name) that releases and pushes come from: used by the installer and the update check. For forks. |
 | `THUMBCODE_VERSION` | latest release | For `install.sh`: install that release, e.g. `v1.0.0` |
-| `THUMBCODE_UPDATE_VIA` | – (set in the Docker image) | Text shown instead of the Update buttons, for copies that can't update themselves |
+| `THUMBCODE_UPDATE_VIA` | – (set in the Docker image) | Text shown instead of the editor's and releases' Update buttons, for copies whose files can't be replaced. Push updates still work there. |
 | `THUMBCODE_DEBUG` | – | `1` prints all Thumbcode editor output |
 | `THUMBCODE_PORT` | – | Overrides the port. Meant for tests; normally leave it unset. |
 | `THUMBCODE_DEV` | – | `1` is the same as `--dev` |
@@ -108,8 +109,22 @@ Thumbcode runs **openvscode-server**, Gitpod's open-source build of the Thumbcod
 | What | Automatic? | How |
 |---|---|---|
 | **Thumbcode editor** (Docker: pull the new image; see [deployment](deployment.md#3-docker-container)) | Checked once a day. Updated **only when you choose**, or on every Thumbcode start if you turn automatic updates on. | UI: a banner when a new version is out; Mobile Settings → **Updates** (☰ → **Updates…**); Command Palette → **Thumbcode: Check for Updates…**. Terminal: `thumbcode update-editor`, or `npm run update-editor` in a checkout. |
-| **Thumbcode itself** | Checked once a day against [the releases](https://github.com/Anirban-dev/thumbcode/releases) (a banner says when one is out). Updated only when you choose. | Mobile Settings → Updates → **Update Thumbcode to X.Y.Z**, Command Palette → *Check for Updates…*, or `thumbcode update`. It re-runs the installer the same way it was installed (normally: the newest release bundle, which also brings the editor version it was tested with) and keeps your data. In a checkout: `git pull`. Docker: `docker compose pull && docker compose up -d`. |
+| **Thumbcode itself, from pushes** (every kind of install, Docker included; not a git checkout) | Checked every 30 minutes against the `main` branch. Installed only when you choose. | The banner, ☰ → **Updates…** → **Update Thumbcode**, or Command Palette → *Check for Updates…*. See [below](#updates-from-pushes). |
+| **Thumbcode itself, from releases** | Checked once a day against [the releases](https://github.com/Anirban-dev/thumbcode/releases) (a banner says when one is out). Updated only when you choose. | Mobile Settings → Updates → **Update Thumbcode to X.Y.Z**, Command Palette → *Check for Updates…*, or `thumbcode update`. It re-runs the installer the same way it was installed (normally: the newest release bundle, which also brings the editor version it was tested with) and keeps your data. In a checkout: `git pull`. Docker: `docker compose pull && docker compose up -d`. |
 | **Extensions** | Yes, the editor's own auto-update from Open VSX | The Extensions view |
+
+### Updates from pushes
+
+Every push to `main` that changes the app is offered as an update; no release is needed. Pushes that only touch docs, CI or the Dockerfile are not.
+
+- **Where it goes.** Into `<data folder>/app/<commit>/`. The installed copy stays as it is, so this also works in a Docker image, and the update survives a container rebuild when the data folder is on a volume.
+- **Tested first.** The new version is started once on a spare port with an empty data folder. If it doesn't come up, nothing changes and the log says why.
+- **Restart.** Thumbcode restarts in place (same process ID); terminals restart too. Then reload the page.
+- **Going back.** **Back to the installed version** in the same panel. If the UI doesn't open any more: start Thumbcode with `THUMBCODE_UPDATE_BRANCH=off`, or delete `<data folder>/app`.
+- **A newer install wins.** After a reinstall or a new image with other files, the pushed copy is dropped.
+- **Not included:** the bundled editor and, where the app's folder is read-only, the built-in extension (`thumbcode-extension/`). They come with a new release or image.
+
+### Editor and release updates
 
 What an update does:
 - **Download.** It downloads into a staging folder, applies the webview patch, and swaps the folder in.
@@ -123,5 +138,5 @@ Settings:
 |---|---|
 | Mobile Settings → Updates → *Update the editor automatically when Thumbcode starts* | Updates before the editor opens, so no session is interrupted. Same as `THUMBCODE_AUTO_UPDATE=1`. |
 | `THUMBCODE_AUTO_UPDATE=1` / `0` | Forces automatic updates on or off. The UI switch is then locked. Set it with `thumbcode config auto_update 1`. |
-| `THUMBCODE_UPDATE_CHECK=0` | No daily check, and no banner. It is the only request Thumbcode makes on its own: two anonymous GETs to `api.github.com` (the newest openvscode-server and the newest Thumbcode release). |
+| `THUMBCODE_UPDATE_CHECK=0` | No daily check, and no banner. The checks are the only requests Thumbcode makes on its own: anonymous GETs to GitHub (the newest openvscode-server, the newest Thumbcode release, the newest push). |
 | `THUMBCODE_EDITOR_VERSION=v1.xx.x` | Pins the editor to that version: no update offers, and `update-editor` installs exactly that version |

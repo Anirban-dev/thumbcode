@@ -167,7 +167,7 @@ RUN apt-get update && apt-get install -y golang && rm -rf /var/lib/apt/lists/*
   docker compose pull && docker compose up -d       # with deploy/docker-compose.yml
   # or: docker pull ghcr.io/anirban-dev/thumbcode && docker rm -f thumbcode && docker run … (as above)
   ```
-- **What the UI does:** the app inside can't replace itself, because it runs unprivileged and the image is read-only for it. The UI still says when a new Thumbcode or editor release is out, and shows this command instead of an **Update** button.
+- **What the UI does:** ☰ → **Updates…** can install the newest push of Thumbcode itself into the data volume ([how](configuration.md#updates-from-pushes)). The editor and releases come with the image, which is read-only for the app: for those the UI says when one is out and shows this command.
 - **Pin a version** (`:1.2.3`) if you want to choose when to update.
 - **Extensions** update themselves as usual.
 
