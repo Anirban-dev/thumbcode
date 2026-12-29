@@ -118,6 +118,10 @@ html.tc-touch, html.tc-touch body {
 }
 #tc-fab.hidden { display: none; }
 #tc-fab { cursor: grab; touch-action: none; }
+/* PCs: a small item at the right end of the status bar (see placeFab) */
+#tc-fab.docked { width: 30px; border-radius: 0; background: none; box-shadow: none; font-size: 14px; opacity: 1; cursor: pointer; }
+#tc-fab.docked:hover { background: rgba(128, 128, 128, .25); }
+html.tc-docked .monaco-workbench .part.statusbar { padding-right: 30px; box-sizing: border-box; }
 #tc-fab.dragging { opacity: .7; transform: scale(1.12); cursor: grabbing; }
 #tc-kbfab {
   position: fixed;

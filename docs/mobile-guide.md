@@ -67,7 +67,7 @@ The small round **⌨ button is always on screen** (bottom center by default):
   - *locked open* (blue, padlock): the keyboard stays up. Opening the Files drawer, tapping files, tabs or the status bar keeps you typing where you were, so the keyboard never drops. Tapping into another text box (Find, the Command Palette, a chat box) moves the typing there without closing it. Menus and dialogs still work as usual.
   - A single tap unlocks it and opens or closes the keyboard. The lock is remembered after a reload.
 
-While the keyboard is closed, the round **☰** button opens the quick-actions menu. **Drag it** anywhere, with a finger or a mouse; the spot is remembered on that device. While the keyboard is open, that menu is the ☰ key on the bar.
+While the keyboard is closed, the round **☰** button opens the quick-actions menu. **Drag it** anywhere, with a finger or a mouse; the spot is remembered on that device. On a PC with a touch screen it is a small item at the right end of the status bar instead, so it doesn't cover anything; drag it out to make it float, and drop it on the status bar to put it back. While the keyboard is open, that menu is the ☰ key on the bar.
 
 The bar never shows while the keyboard is closed.
 

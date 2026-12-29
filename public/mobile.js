@@ -181,6 +181,8 @@
       if (saved.keyHeight === 40) delete saved.keyHeight;
       saved.v5 = true;
     }
+    // v6: on PCs ☰ moved into the status bar; forget where it floated before.
+    if (!saved.v6) { if (!touchOnly()) delete saved.fabPos; saved.v6 = true; }
     return Object.assign({}, DEFAULTS, saved);
   }
   function save() { localStorage.setItem(STORE_KEY, JSON.stringify(cfg)); }
@@ -944,6 +946,7 @@
     root.setProperty('--pk-accent-fg', v('--vscode-button-foreground', '#fff'));
     root.setProperty('--pk-border', v('--vscode-panel-border', v('--vscode-widget-border', 'rgba(128,128,128,.35)')));
     root.setProperty('--pk-sheet', v('--vscode-editorWidget-background', v('--vscode-editor-background', '#252526')));
+    placeFab(); // in the status bar it has that bar's text colour
   }
 
   /* ================================================================ */
@@ -1033,39 +1036,57 @@
   let kbFab = null;
   function buildFab() {
     fab = keepFocus(h('div', { id: 'tc-fab', class: 'tc-ui', role: 'button', title: 'Thumbcode menu (drag to move)',
-      onclick: () => { if (fabDragged) { fabDragged = false; return; } openMenu(); } }, '☰'));
+      onclick: () => openMenu() }, '☰'));
     // Small button that brings up the phone keyboard (and with it the key bar).
     kbFab = keepFocus(h('div', { id: 'tc-kbfab', class: 'tc-ui', role: 'button', title: 'Show keyboard',
-      onclick: () => { if (kbDragged) { kbDragged = false; return; } buzz(); kbButtonTap(); setTimeout(update, 400); } }, '⌨'));
+      onclick: () => { buzz(); kbButtonTap(); setTimeout(update, 400); } }, '⌨'));
     makeDraggable(kbFab, (r, w) => {
-      kbDragged = true; setTimeout(() => { kbDragged = false; }, 400);
       // y = distance from the screen bottom, independent of the keyboard
       cfg.kbPos = { x: r.left / Math.max(1, w - kbFab.offsetWidth), y: Math.max(0, fullHeight() - r.bottom), v: 2 };
     });
     // The ☰ button can be dragged too, with a finger or a mouse.
-    makeDraggable(fab, (r, w) => {
-      fabDragged = true; setTimeout(() => { fabDragged = false; }, 400);
+    // On a PC, dropping it on the status bar docks it there again.
+    makeDraggable(fab, (r, w, e) => {
+      const bar = dockBar();
+      if (bar && e && e.clientY >= bar.getBoundingClientRect().top) { delete cfg.fabPos; return; }
       cfg.fabPos = { x: r.left / Math.max(1, w - fab.offsetWidth), y: Math.max(0, fullHeight() - r.bottom) };
     });
     fab.style.touchAction = 'none';
     document.body.append(kbFab, fab);
+    // The status bar appears after us, and can be hidden (Zen Mode, settings).
+    waitFor(() => document.querySelector('.monaco-workbench .part.statusbar'), 30000).then((bar) => {
+      if (bar) new ResizeObserver(() => update()).observe(bar);
+    });
   }
 
   // Drag the ⌨ button anywhere; its spot is remembered (per device).
-  let kbDragged = false, fabDragged = false;
   let kbBase = 0; // px from the screen bottom where the free area starts (above keyboard + key bar)
   function makeDraggable(el, onDrop) {
-    let st = null;
+    let st = null, dragged = false;
     el.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
       const r = el.getBoundingClientRect();
+      dragged = false;
       st = { x: e.clientX, y: e.clientY, left: r.left, top: r.top, moved: false, id: e.pointerId };
+      // At once, not on the first move: a mouse leaves the button quickly, and
+      // over an iframe (agent panels, previews) this page would get no events:
+      // the button stays behind, and misses the release too.
+      try { el.setPointerCapture(st.id); } catch { /* ignore */ }
     });
-    // Listen on the document: a mouse or pen leaves the button on the first move.
     document.addEventListener('pointermove', (e) => {
       if (!st || e.pointerId !== st.id) return;
+      if (e.pointerType === 'mouse' && !(e.buttons & 1)) return end(); // released where we couldn't see it
       const dx = e.clientX - st.x, dy = e.clientY - st.y;
-      if (!st.moved && Math.hypot(dx, dy) < 8) return;
-      if (!st.moved) { st.moved = true; try { el.setPointerCapture(st.id); } catch { /* ignore */ } el.classList.add('dragging'); }
+      if (!st.moved && Math.hypot(dx, dy) < (e.pointerType === 'mouse' ? 4 : 8)) return;
+      if (!st.moved) {
+        st.moved = dragged = true;
+        el.classList.add('dragging');
+        if (el.classList.contains('docked')) { // full size again, under the pointer
+          el.classList.remove('docked');
+          el.style.height = el.style.color = '';
+          st.left = st.x - el.offsetWidth / 2; st.top = st.y - el.offsetHeight / 2;
+        }
+      }
       const w = document.documentElement.clientWidth;
       const left = Math.min(Math.max(4, st.left + dx), w - el.offsetWidth - 4);
       // not below the keyboard area, not above the screen
@@ -1073,17 +1094,21 @@
       el.style.left = left + 'px'; el.style.right = 'auto'; el.style.top = top + 'px'; el.style.bottom = 'auto';
       e.preventDefault();
     });
-    const end = () => {
-      if (!st) return;
-      if (st.moved) {
-        el.classList.remove('dragging');
-        onDrop(el.getBoundingClientRect(), document.documentElement.clientWidth);
-        save();
-      }
+    const end = (e) => {
+      if (!st || (e && e.pointerId !== st.id)) return;
+      const { moved } = st;
       st = null;
+      if (!moved) return;
+      el.classList.remove('dragging'); // first: it enlarges the button
+      onDrop(el.getBoundingClientRect(), document.documentElement.clientWidth, e);
+      save();
+      update();
     };
     document.addEventListener('pointerup', end, true);
     document.addEventListener('pointercancel', end, true);
+    el.addEventListener('lostpointercapture', end);
+    // The click that follows a drag is not a tap on the button.
+    el.addEventListener('click', (e) => { if (dragged) { dragged = false; e.stopImmediatePropagation(); e.preventDefault(); } }, true);
   }
 
   // The ⌨ button stays where it is on the screen (default: centred near the
@@ -1106,10 +1131,30 @@
     else if (h > fullH) fullH = h;
     return fullH;
   }
-  // ☰ button: where you dragged it (kept on screen), else the CSS default
-  // corner. Like the ⌨ button, it moves up when the keyboard would cover it.
+  // PCs (with a touch screen; others have no ☰ button): the status bar, where ☰
+  // sits as a small item at the right end, so it covers nothing (a round button
+  // in the corner hid the send/stop button of agent panels).
+  function dockBar() {
+    if (touchOnly()) return null;
+    const bar = document.querySelector('.monaco-workbench .part.statusbar');
+    return bar && bar.offsetHeight ? bar : null;
+  }
+
+  // ☰ button: where you dragged it (kept on screen), else the status bar on a
+  // PC, else the CSS default corner. Like the ⌨ button, it moves up when the
+  // keyboard would cover it.
   function placeFab() {
-    if (!fab || fab.classList.contains('dragging') || !cfg.fabPos) return;
+    if (!fab || fab.classList.contains('dragging')) return;
+    const dock = !cfg.fabPos && !fab.classList.contains('hidden') && dockBar();
+    fab.classList.toggle('docked', !!dock);
+    document.documentElement.classList.toggle('tc-docked', !!dock); // makes room in the status bar
+    if (dock) {
+      const r = dock.getBoundingClientRect();
+      Object.assign(fab.style, { left: r.right - 30 + 'px', top: r.top + 'px', height: r.height + 'px', right: 'auto', bottom: 'auto', color: getComputedStyle(dock).color });
+      return;
+    }
+    fab.style.height = fab.style.color = '';
+    if (!cfg.fabPos) { fab.style.left = fab.style.top = fab.style.right = fab.style.bottom = ''; return; }
     const size = fab.offsetWidth || 44;
     const w = document.documentElement.clientWidth;
     const statusH = document.querySelector('.monaco-workbench .part.statusbar')?.offsetHeight || 0;
@@ -1166,8 +1211,10 @@
 
   // The ⌨ button is for phones (and touch-only tablets), not for PCs, even
   // ones with a touch screen: they have a real keyboard and a mouse.
-  const kbButtonWanted = () => document.documentElement.classList.contains('pk-phone') ||
-    (matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches);
+  function touchOnly() {
+    return document.documentElement.classList.contains('pk-phone') ||
+      (matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches);
+  }
 
   function update() {
     if (!bar) return;
@@ -1177,7 +1224,7 @@
     fab.classList.toggle('hidden', show || !IS_TOUCH);
     // The ⌨ button is always there on touch devices: it shows the keyboard, or
     // hides it again while it's open (then it sits just above the key bar).
-    kbFab.classList.toggle('hidden', !kbButtonWanted());
+    kbFab.classList.toggle('hidden', !touchOnly());
     kbFab.classList.toggle('open', kbOpen);
     kbFab.title = cfg.kbLock ? `Keyboard locked ${cfg.kbLock} (tap to unlock)` : (kbOpen ? 'Hide keyboard (double-tap: keep open)' : 'Show keyboard (double-tap: keep closed)');
     // iOS Safari doesn't shrink the page for the keyboard: lift above it by the
@@ -1492,7 +1539,7 @@
           h('div', { class: 'pk-section' }, 'About & uninstall'),
           aboutBox),
         h('div', { class: 'pk-modal-foot' },
-          h('button', { class: 'pk-btn pk-ghost', onclick: () => { cfg = Object.assign({}, DEFAULTS); save(); buildBar(); panel.remove(); toast('Reset to defaults'); } }, 'Reset'),
+          h('button', { class: 'pk-btn pk-ghost', onclick: () => { cfg = Object.assign({}, DEFAULTS, { v3: true, v4: true, v5: true, v6: true }); save(); buildBar(); panel.remove(); toast('Reset to defaults'); } }, 'Reset'),
           h('button', {
             class: 'pk-btn', onclick: () => {
               cfg.barMode = mode.value;

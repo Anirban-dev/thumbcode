@@ -82,8 +82,8 @@ Then use `mykey` in a row via ☰ → Mobile Settings.
 3. **Webview patch changes need a cache bump.** Thumbcode serves static files with a one-year cache. If you change `scripts/patch-webview.js`, bump `/__webview-N` in `public/mobile.js`; `WEBVIEW_ALIAS` in `server.js` accepts any N.
 4. **Writes need the API header.** New `/__thumbcode/api/*` endpoints must keep the existing check: non-GET requests need `x-thumbcode: 1` and a same-origin request.
 5. **The phone and the PC are different.**
-   - Phone-only behaviour is gated by `isPhone()` / `html.pk-phone` (narrow screen) or by `IS_TOUCH` / `kbButtonWanted()`.
-   - The PC must stay stock Thumbcode: no ☰ button, no ⌨ button, split editors allowed.
+   - Phone-only behaviour is gated by `isPhone()` / `html.pk-phone` (narrow screen) or by `IS_TOUCH` / `touchOnly()`.
+   - The PC must stay stock Thumbcode: no ⌨ button, split editors allowed, and nothing floating over the editor. PCs with a touch screen get ☰ as a status bar item (`placeFab()`), other PCs don't get it.
 6. **Don't patch the editor's source.** openvscode-server is unmodified apart from `patch-webview.js`. Fix things from `mobile.js` and CSS, which is how every phone fix is done; this keeps `npm run update-editor` working.
 7. **Keep fixes generic.** When an extension misbehaves on phones (e.g. an empty webview panel), fix the mechanism for all extensions, not that one.
 8. **Update the docs.** A user-visible change goes into the right file in `docs/`, the README if it is a headline feature, and `llms.txt` if it changes how Thumbcode is installed or run.
