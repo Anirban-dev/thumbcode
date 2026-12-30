@@ -2230,6 +2230,60 @@
     });
   }
 
+  /* Drag a folder from the Explorer onto the editor area to open it, like
+   * dropping a folder on the desktop app. The editor's web version refuses
+   * folders there. Files, several items at once, and Shift (drop the path into
+   * the text) are left to the editor. */
+  function setupFolderDrop() {
+    let folder = null; // path of the folder being dragged
+    let cover = null;
+    const hide = () => { if (cover) cover.remove(); cover = null; };
+    const end = () => { folder = null; hide(); };
+    // The editor area under the pointer, unless something lies over it (a
+    // drawer, a dialog). By position: webviews are drawn outside of it.
+    const over = (e) => {
+      const part = document.querySelector('.monaco-workbench .part.editor');
+      if (!folder || e.shiftKey || !part || (e.target.closest && e.target.closest('.part:not(.editor), .monaco-dialog-modal-block'))) return null;
+      const r = part.getBoundingClientRect();
+      return e.clientX > r.left && e.clientX < r.right && e.clientY > r.top && e.clientY < r.bottom ? r : null;
+    };
+    // Bubble phase: the Explorer has filled in what is being dragged by now.
+    window.addEventListener('dragstart', (e) => {
+      end();
+      const row = e.target.closest && e.target.closest('.explorer-folders-view .monaco-list-row');
+      if (!row || !row.querySelector('.folder-icon') || !e.dataTransfer) return;
+      // several selected: not one folder (a parent and its child arrive as just the parent)
+      if (row.matches('.selected') && row.parentElement.querySelectorAll('.monaco-list-row.selected').length > 1) return;
+      const uris = e.dataTransfer.getData('text/uri-list').split(/\r?\n/).filter(Boolean);
+      const m = uris.length === 1 && /^vscode-remote:\/\/[^/]*(\/[^?#]*)/.exec(uris[0]);
+      if (m) try { folder = decodeURIComponent(m[1]); } catch { /* not a normal path */ }
+    });
+    const move = (e) => {
+      const r = over(e);
+      if (!r) return hide();
+      e.preventDefault(); // allows the drop
+      e.stopImmediatePropagation();
+      e.dataTransfer.dropEffect = 'copy';
+      if (!cover) {
+        cover = h('div', { id: 'tc-folderdrop', class: 'tc-ui' }, h('span', {}, `Drop to open “${folder.split('/').pop()}”`));
+        document.body.append(cover);
+      }
+      Object.assign(cover.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' });
+    };
+    window.addEventListener('dragenter', move, true);
+    window.addEventListener('dragover', move, true);
+    window.addEventListener('dragleave', (e) => { if (!e.relatedTarget) hide(); }, true); // left the window
+    window.addEventListener('drop', (e) => {
+      const to = over(e) && folder;
+      if (!to) return hide();
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      end();
+      location.assign(`${location.pathname}?folder=${encodeURIComponent(to)}`);
+    }, true);
+    window.addEventListener('dragend', end, true);
+  }
+
   /* Webviews behind a login (Tinyauth, Authelia, …).
    * Each webview frame registers a service worker. Some browser + login-proxy
    * combinations send that one request without the login cookie (browsers omit
@@ -2314,6 +2368,7 @@
     setupWebviewWorker();
     setupPopupClose();
     setupNewFolder();
+    setupFolderDrop();
     setupLocalhostLinks();
     setupMarkdownKey();
     offerImport();

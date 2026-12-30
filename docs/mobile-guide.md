@@ -16,6 +16,8 @@ On phones, pickers and input boxes use the full screen width.
 
 **File → Open Folder** has a **+ New Folder** button, on phones and PCs. Add the new name to the path, tap **+ New Folder**, then **OK** to open it. Missing folders in between are created too. To add a folder inside the project you have open, use the New Folder icon at the top of the Explorer.
 
+With a mouse you can also **drag a folder from the Explorer onto the editor area** to open it. Hold **Shift** while dropping on a text file to insert the folder's path instead.
+
 ## Phone layout
 
 Thumbcode adapts to the screen width, like a responsive website:

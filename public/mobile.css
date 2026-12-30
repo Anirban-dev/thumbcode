@@ -456,6 +456,16 @@ html.pk-phone .monaco-workbench .tabs-container { scrollbar-width: none; }
 }
 #pk-popclose.hidden { display: none; }
 #pk-popclose:active { background: var(--pk-accent); color: var(--pk-accent-fg); }
+/* Shown over the editor area while a folder is dragged there from the Explorer */
+#tc-folderdrop {
+  position: fixed; z-index: 2000; pointer-events: none; box-sizing: border-box;
+  display: flex; align-items: center; justify-content: center;
+  background: var(--vscode-editorGroup-dropBackground, rgba(83, 89, 93, .5)); border: 2px dashed var(--pk-accent);
+}
+#tc-folderdrop span {
+  max-width: 90%; padding: 8px 14px; border-radius: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font: 14px/1.4 system-ui, -apple-system, Roboto, sans-serif; color: var(--pk-fg); background: var(--pk-sheet); border: 1px solid var(--pk-border);
+}
 /* "New Folder" in the title bar of the Open Folder box */
 #tc-newfolder {
   display: inline-block; padding: 3px 8px; margin: 1px 2px; border-radius: 4px; white-space: nowrap;
