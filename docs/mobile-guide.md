@@ -12,6 +12,10 @@ Phones have no Esc key, and extensions' popups aren't made for touch. So wheneve
 
 On phones, pickers and input boxes use the full screen width.
 
+## Creating a folder to open
+
+**File → Open Folder** has a **+ New Folder** button, on phones and PCs. Add the new name to the path, tap **+ New Folder**, then **OK** to open it. Missing folders in between are created too. To add a folder inside the project you have open, use the New Folder icon at the top of the Explorer.
+
 ## Phone layout
 
 Thumbcode adapts to the screen width, like a responsive website:

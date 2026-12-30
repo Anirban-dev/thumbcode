@@ -553,6 +553,26 @@ async function handleApi(req, res, sub) {
       const sources = importer.findSources(DATA_DIR);
       return send(res, 200, { offer: !state.importPrompt && sources.length > 0, sources, job: importJob });
     }
+    // "New Folder" in the Open Folder box (mobile.js). The editor's own box
+    // can only pick folders that exist.
+    if (sub === 'api/mkdir' && req.method === 'POST') {
+      const body = JSON.parse((await readBody(req)) || '{}');
+      const dir = String(body.path || '').trim().replace(/^~(?=\/|$)/, os.homedir());
+      if (!path.isAbsolute(dir) || dir.includes('\0')) return send(res, 400, { error: 'type a full path, starting with / or ~' });
+      try {
+        // One level at a time: Node's own { recursive: true } never returns
+        // for some places (/proc/x), which would freeze the whole server.
+        const todo = [];
+        let at = path.resolve(dir);
+        while (!fs.existsSync(at)) { todo.unshift(at); at = path.dirname(at); }
+        if (!fs.statSync(at).isDirectory()) throw Object.assign(new Error('not a folder'), { code: todo.length ? 'ENOTDIR' : 'EEXIST' });
+        for (const d of todo) fs.mkdirSync(d);
+        return send(res, 200, { path: path.resolve(dir), created: todo.length > 0 });
+      } catch (e) {
+        const why = { EACCES: 'you have no permission there', EPERM: 'you have no permission there', EROFS: 'that disk is read-only', EEXIST: 'a file with that name exists', ENOTDIR: 'part of the path is a file', ENAMETOOLONG: 'the name is too long', ENOSPC: 'the disk is full', ENOENT: 'folders can\'t be created there' }[e.code];
+        return send(res, 409, { error: why || e.message });
+      }
+    }
     if (sub === 'api/import/status') return send(res, 200, importJob || {});
     if (sub === 'api/import/skip' && req.method === 'POST') {
       state.importPrompt = 'skipped'; saveState();

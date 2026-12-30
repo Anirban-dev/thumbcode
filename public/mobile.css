@@ -456,6 +456,14 @@ html.pk-phone .monaco-workbench .tabs-container { scrollbar-width: none; }
 }
 #pk-popclose.hidden { display: none; }
 #pk-popclose:active { background: var(--pk-accent); color: var(--pk-accent-fg); }
+/* "New Folder" in the title bar of the Open Folder box */
+#tc-newfolder {
+  display: inline-block; padding: 3px 8px; margin: 1px 2px; border-radius: 4px; white-space: nowrap;
+  font-size: 12px; line-height: 18px; cursor: pointer; user-select: none; -webkit-tap-highlight-color: transparent; touch-action: manipulation;
+  color: var(--vscode-button-secondaryForeground, inherit); background: var(--vscode-button-secondaryBackground, rgba(128, 128, 128, .25));
+}
+#tc-newfolder:hover { background: var(--vscode-button-secondaryHoverBackground, rgba(128, 128, 128, .4)); }
+html.tc-touch #tc-newfolder { padding: 6px 10px; }
 /* Phone: pickers and input boxes (command palette, extension prompts) use the
    full width instead of a narrow box in the middle */
 html.pk-phone .monaco-workbench .quick-input-widget {

@@ -2189,6 +2189,47 @@
     });
   }
 
+  /* "New Folder" in the Open Folder box (also Add Folder to Workspace and
+   * extensions asking for a folder). The editor's own box only takes a path
+   * that exists. The button creates the typed path and steps into it; OK then
+   * opens it. The box is shared by all pickers, so the button is there only
+   * while the box asks for a folder. */
+  function setupNewFolder() {
+    let input = null;
+    const btn = keepFocus(h('div', { id: 'tc-newfolder', class: 'tc-ui', role: 'button', title: 'Create the folder typed below' }, '+ New Folder'));
+    const sync = () => {
+      const bar = input.placeholder === 'Folder path' && input.closest('.quick-input-widget')?.querySelector('.quick-input-left-action-bar');
+      if (!bar) btn.remove();
+      else if (btn.parentElement !== bar) bar.append(btn);
+    };
+    document.addEventListener('focusin', (e) => {
+      const el = e.target;
+      if (el === input || !el.matches || !el.matches('.quick-input-widget .quick-input-box input')) return;
+      input = el;
+      new MutationObserver(sync).observe(el, { attributes: true, attributeFilter: ['placeholder'] });
+      sync();
+    });
+    btn.addEventListener('click', async () => {
+      buzz();
+      // While you type, the box completes names of existing folders and selects
+      // the part it added: that part isn't what you typed.
+      const { value, selectionStart: s, selectionEnd: e } = input;
+      const typed = s > 0 && s < e && e === value.length ? value.slice(0, s) : value;
+      const box = input;
+      let r;
+      try { r = await api('api/mkdir', { path: typed }); } catch (err) { return toast(`Folder not created: ${err.message}`); }
+      if (!box.isConnected || box.placeholder !== 'Folder path') return;
+      box.focus({ preventScroll: true });
+      if (!r.created) {
+        box.setSelectionRange(box.value.length, box.value.length);
+        return toast('This folder exists. Add a new name to the path first.');
+      }
+      box.select();
+      insertText(r.path + '/');
+      toast('Folder created. OK opens it.');
+    });
+  }
+
   /* Webviews behind a login (Tinyauth, Authelia, …).
    * Each webview frame registers a service worker. Some browser + login-proxy
    * combinations send that one request without the login cookie (browsers omit
@@ -2272,6 +2313,7 @@
     restoreZoom();
     setupWebviewWorker();
     setupPopupClose();
+    setupNewFolder();
     setupLocalhostLinks();
     setupMarkdownKey();
     offerImport();
