@@ -26,6 +26,7 @@ const os = require('os');
 const crypto = require('crypto');
 const { spawn } = require('child_process');
 const { patchWebview } = require('./scripts/patch-webview');
+const { patchPorts } = require('./scripts/patch-ports');
 const importer = require('./scripts/import-data');
 const appUpdate = require('./scripts/app-update');
 
@@ -347,6 +348,8 @@ function injectWorkbench(html) {
       } catch { return m; }
     });
   }
+  // The editor's main script gets a small patch on the way (see serveWorkbench).
+  html = html.replace(/(<script\b[^>]*\bsrc="[^"?]*\/out\/vs\/code\/browser\/workbench\/workbench\.js)"/, `$1?thumbcode=${WORKBENCH_PATCH}"`);
   // Synchronous and in <head> on purpose: it patches the viewport size getters
   // before the workbench measures the window.
   const tags =
@@ -385,7 +388,7 @@ function webviewWorkerVersion() {
   if (swVersionCache !== null) return swVersionCache;
   swVersionCache = '';
   try {
-    const js = fs.readFileSync(path.join(EDITOR_DIR, 'out', 'vs', 'code', 'browser', 'workbench', 'workbench.js'), 'utf8');
+    const js = fs.readFileSync(WORKBENCH_JS, 'utf8');
     const i = js.indexOf('swVersion:String(this.');
     if (i > 0) {
       const field = /swVersion:String\(this\.(\w+)\)/.exec(js.slice(i, i + 40))[1];
@@ -793,6 +796,23 @@ function startImport(src, what) {
 // scripts/patch-webview.js changes.
 const WEBVIEW_ALIAS = /^\/__webview-\d+(\/[^?#]*\/webview\/browser\/pre\/.*)$/;
 
+// The editor's main script, with scripts/patch-ports.js applied on the way to
+// the browser (nothing changes on disk). The page asks for it with
+// ?thumbcode=<N>: browsers keep this file for a year, so bump WORKBENCH_PATCH
+// when that patch changes. Returns false to serve the editor's own file.
+const WORKBENCH_PATCH = 1;
+const WORKBENCH_JS = path.join(EDITOR_DIR, 'out', 'vs', 'code', 'browser', 'workbench', 'workbench.js');
+const WORKBENCH_RE = /^\/[^?#]*\/out\/vs\/code\/browser\/workbench\/workbench\.js\?thumbcode=\d+$/;
+function serveWorkbench(req, res) {
+  if (req.method !== 'GET' || !WORKBENCH_RE.test(req.url || '')) return false;
+  let js = null;
+  // latin1 keeps every byte as it is; the patterns are plain ASCII.
+  try { js = patchPorts(fs.readFileSync(WORKBENCH_JS, 'latin1')); } catch (e) { log('ports patch failed:', e.message); return false; }
+  if (js === null) { log('ports patch skipped: this editor version is different (stopped ports may stay in the Ports view)'); return false; }
+  send(res, 200, Buffer.from(js, 'latin1'), 'text/javascript', { 'cache-control': 'public, max-age=31536000' });
+  return true;
+}
+
 // The port from a port subdomain (THUMBCODE_PROXY_DOMAIN), if the request is for one.
 function domainPort(req) {
   if (!PROXY_DOMAIN_RES.length) return 0;
@@ -1017,6 +1037,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'GET' && /text\/html/.test(req.headers.accept || '')) return send(res, 503, startingPage(), 'text/html; charset=utf-8');
     return send(res, 503, { error: 'Thumbcode editor is starting' });
   }
+  if (target.kind === 'editor' && serveWorkbench(req, res)) return;
   proxyHttp(req, res, target);
 });
 server.on('upgrade', (req, socket, head) => {

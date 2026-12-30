@@ -50,6 +50,7 @@ This works the way it does in code-server and Codespaces:
 | What | How |
 |---|---|
 | **Detection** | Thumbcode watches processes started in its terminals. When one starts listening on a port, the port is "forwarded" and a notification offers **Open in Browser**. Turn it off with `"remote.autoForwardPorts": false`. |
+| **Stopped servers** | When a server stops, its auto-forwarded row disappears within a few seconds. If it stopped while the page was closed, the row goes away shortly after you open the page. Ports you added with **Add Port** stay until you remove them. |
 | **Ports view** | Each row shows the port, its address (the proxy URL), the process, and whether it was auto-forwarded. Use **Add Port** for servers started elsewhere, the globe icon to open one, and ✕ to stop showing it. |
 | **What "forwarding" means here** | Nothing is opened or exposed. The address is Thumbcode's proxy for that port, which works for any local port at any time, forwarded or not. |
 | **Extensions** | Extensions that ask Thumbcode for an openable URL (`asExternalUri`: Live Server, Jupyter, …) get the same proxy URL. `localhost:<port>` links clicked in the editor are rewritten too. |

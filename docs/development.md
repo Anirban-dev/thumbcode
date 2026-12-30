@@ -64,6 +64,7 @@ Then use `mykey` in a row via ☰ → Mobile Settings.
 | `scripts/import-data.js` | Finds other editors' data and imports settings, keybindings, snippets and extensions |
 | `thumbcode-extension/` | Built-in Thumbcode extension (plain JS, no build): Command Palette commands (`Thumbcode: Import…`, `Thumbcode: Check for Updates…`) and the Markdown same-tab preview button (setting `thumbcode.markdownPreviewInSameTab`, on by default; off restores the editor's side preview). It calls `/__thumbcode/api/*` at `THUMBCODE_INTERNAL_URL`. `server.js` (`installBuiltinExtension`) copies it into `vendor/openvscode-server/extensions/thumbcode` on every start. |
 | `scripts/patch-webview.js` | Idempotent patch of Thumbcode's webview page: same-host frames, classic service worker, CSP hash |
+| `scripts/patch-ports.js` | Patch of the editor's `workbench.js`, applied by `serveWorkbench()` on the way to the browser: stopped ports leave the Ports view |
 | `scripts/fetch-editor.sh` | Downloads openvscode-server for this CPU |
 | `scripts/dev.js` | `npm run dev` runner |
 | `scripts/docker-entrypoint.sh`, `Dockerfile`, `deploy/` | Container |
@@ -79,12 +80,12 @@ Then use `mykey` in a row via ☰ → Mobile Settings.
    - Never stop or restart code-server, or anything you didn't start. In a fat container code-server is often the main process, and killing it kills the container.
    - The user may have `npm start` (41739) and `npm run dev` (3000) running: test on **another port** (below). Stop only the processes you started, by PID.
 2. **No dependencies and no build step.** Plain CommonJS for Node 22 (the bundled one) and plain browser JS: no TypeScript, no bundler, no npm packages.
-3. **Webview patch changes need a cache bump.** Thumbcode serves static files with a one-year cache. If you change `scripts/patch-webview.js`, bump `/__webview-N` in `public/mobile.js`; `WEBVIEW_ALIAS` in `server.js` accepts any N.
+3. **Webview patch changes need a cache bump.** Thumbcode serves static files with a one-year cache. If you change `scripts/patch-webview.js`, bump `/__webview-N` in `public/mobile.js`; `WEBVIEW_ALIAS` in `server.js` accepts any N. Likewise, if you change `scripts/patch-ports.js`, bump `WORKBENCH_PATCH` in `server.js`.
 4. **Writes need the API header.** New `/__thumbcode/api/*` endpoints must keep the existing check: non-GET requests need `x-thumbcode: 1` and a same-origin request.
 5. **The phone and the PC are different.**
    - Phone-only behaviour is gated by `isPhone()` / `html.pk-phone` (narrow screen) or by `IS_TOUCH` / `touchOnly()`.
    - The PC must stay stock Thumbcode: no ⌨ button, split editors allowed, and nothing floating over the editor. PCs with a touch screen get ☰ as a status bar item (`placeFab()`), other PCs don't get it.
-6. **Don't patch the editor's source.** openvscode-server is unmodified apart from `patch-webview.js`. Fix things from `mobile.js` and CSS, which is how every phone fix is done; this keeps `npm run update-editor` working.
+6. **Don't patch the editor's source.** openvscode-server is unmodified apart from `patch-webview.js` and one exception in `workbench.js`, `patch-ports.js` (applied while serving, never on disk; it can't be done from outside). Don't add more. Fix things from `mobile.js` and CSS, which is how every phone fix is done; this keeps `npm run update-editor` working.
 7. **Keep fixes generic.** When an extension misbehaves on phones (e.g. an empty webview panel), fix the mechanism for all extensions, not that one.
 8. **Update the docs.** A user-visible change goes into the right file in `docs/`, the README if it is a headline feature, and `llms.txt` if it changes how Thumbcode is installed or run.
 
@@ -139,7 +140,7 @@ with `THUMBCODE_PROXY_DOMAIN='{{port}}-mobile.test'` and a small server on 3199.
 | Add an editor to the importer | `candidates()` in `scripts/import-data.js` |
 | Add an API endpoint | `handleApi()` in `server.js` |
 | Add a Command Palette command | `thumbcode-extension/package.json` (`contributes.commands`) and `extension.js`; do server work through an API endpoint |
-| Update the editor | `npm run update-editor`. If the log says `webview patch incomplete`, update `scripts/patch-webview.js` and bump `/__webview-N`. Ship it: bump `THUMBCODE_EDITOR_VERSION`. |
+| Update the editor | `npm run update-editor`. If the log says `webview patch incomplete`, update `scripts/patch-webview.js` and bump `/__webview-N`. If it says `ports patch skipped`, update `scripts/patch-ports.js` and bump `WORKBENCH_PATCH`. Ship it: bump `THUMBCODE_EDITOR_VERSION`. |
 | Add a file that installed copies need | `FILES=` in `install.sh` (the release bundle uses the same list) |
 | Add a tool to the full Docker image | the `full` stage in `Dockerfile` |
 | Cut a release | `scripts/release.sh X.Y.Z --push` ([below](#ci-and-releases)) |

@@ -134,6 +134,11 @@ Thumbcode then does the rest itself:
 - it shows "Your application running on port N is available" with **Open in Browser**
 - it lists them in the Ports view (Add Port, open, stop forwarding)
 
+**Stopped ports.** The editor saves forwarded ports in the browser and restores them on every page load, but it only removes a port by itself if it was detected since that load. After a reload, or when a server stopped while the page was closed, dead rows stayed. No embedder option or command can fix that, so `scripts/patch-ports.js` changes two places in `workbench.js`: a stopped server removes restored auto-forwarded rows too, and after the restore the first port scan removes auto-forwarded rows with nothing listening. Rows added by hand or by extensions are left alone.
+- `serveWorkbench()` in `server.js` applies it while serving the file; nothing changes on disk.
+- The page requests the file with `?thumbcode=<N>` (`WORKBENCH_PATCH`), because browsers keep it for a year.
+- If an editor update changes that code, the file is served as it is and the log says `ports patch skipped`.
+
 ## Port subdomains
 
 `THUMBCODE_PROXY_DOMAIN` works like code-server's `--proxy-domain`. A request whose `Host` matches `{{port}}-…` is proxied to `127.0.0.1:<port>`, with the path unchanged, before any other routing. `proxyTemplate()` passes the template to `mobile.js` (`data-proxy-template`), which rewrites `localhost:<port>` links and `window.open` calls. code-server does this inside its patched editor (`proxyEndpointTemplate`); openvscode-server has no such hook.
