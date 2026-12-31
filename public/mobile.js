@@ -149,7 +149,7 @@
   const DEFAULTS = {
     barMode: 'keyboard', // keyboard (only while the phone keyboard is open) | touch | always | off
     // One row, no scrolling: only keys a phone keyboard (Gboard) doesn't have.
-    rows: [(IS_MAC ? 'esc tab ctrl cmd alt shift' : 'esc tab ctrl alt shift') + ' left down up right menu'],
+    rows: [(IS_MAC ? 'esc tab ctrl cmd alt shift' : 'esc tab ctrl alt shift') + ' undo home left down up right end'],
     arrows: false, // the separate 2-row arrow cluster (arrows are in the row now)
     keyHeight: 32,
     haptics: true,
@@ -188,6 +188,17 @@
       if (!r || (r.length === 2 && OLD[0].includes(r[0]) && r[1] === OLD[1])) { delete saved.rows; delete saved.arrows; }
       if (saved.keyHeight === 40) delete saved.keyHeight;
       saved.v5 = true;
+    }
+    // v8: ☰ is in the status bar for good; undo, home and end take its place.
+    // Rows you edited yourself only lose the ☰.
+    if (!saved.v8) {
+      if (saved.rows) {
+        const old = /^esc tab ctrl (cmd )?alt shift (undo copy paste )?left down up right( menu)?$/;
+        if (saved.rows.length === 1 && old.test(saved.rows[0])) delete saved.rows;
+        else saved.rows = saved.rows.map((r) => r.split(/\s+/).filter((t) => t && t !== 'menu').join(' ')).filter(Boolean);
+        if (saved.rows && !saved.rows.length) delete saved.rows;
+      }
+      saved.v8 = true;
     }
     return Object.assign({}, DEFAULTS, saved);
   }
@@ -275,11 +286,26 @@
   // field focused it is certainly down, so re-measure the full height then.
   // (A stale full height, e.g. measured while the address bar was hidden,
   // would otherwise look like an open keyboard.)
+  // The focused field can also be inside a webview (Claude Code's chat box):
+  // look into the frame, or the open keyboard would count as the full height,
+  // and the key bar would stay away until the keyboard closes.
+  let lastScreenH = screen.height;
+  // A drop in height bigger than this is the keyboard. (Less with the phone on
+  // its side, where the keyboard is low.)
+  const kbMin = (full) => Math.min(150, full * 0.3);
   function keyboardOpen() {
     const o = screen.orientation ? screen.orientation.type : window.orientation;
-    if (o !== lastOrientation) { lastOrientation = o; baseline = realVVHeight(); }
     const h = realVVHeight();
-    const el = document.activeElement;
+    if (o !== lastOrientation) {
+      // Turned, maybe with the keyboard up: the full height is the new screen
+      // height less what the browser took before (address bar, system bars).
+      lastOrientation = o;
+      baseline = screen.height !== lastScreenH ? Math.max(h, screen.height - Math.max(0, lastScreenH - baseline)) : h;
+      lastScreenH = screen.height;
+      noFieldSince = 0;
+    }
+    const el = deepActive();
+    if (IS_TOUCH && el && el.tagName === 'IFRAME') return baseline - h > kbMin(baseline); // another site's page: can't tell
     if (!IS_TOUCH || !isEditable(el) || (inOwnUi(el) && el !== catcher)) {
       // But the keyboard takes a moment to slide away (and with the lock
       // open it stays): a keyboard-sized drop only counts as the new full
@@ -287,12 +313,12 @@
       // address bar) count at once.
       const now = Date.now();
       if (!noFieldSince) noFieldSince = now;
-      if (h >= baseline - 150 || now - noFieldSince > 1500) baseline = h;
+      if (h >= baseline - kbMin(baseline) || now - noFieldSince > 1500) baseline = h;
       return false;
     }
     noFieldSince = 0;
     if (h > baseline) baseline = h;
-    return baseline - h > 150;
+    return baseline - h > kbMin(baseline);
   }
 
   /* ================================================================ */
@@ -343,10 +369,12 @@
     return e;
   }
 
+  // Where keys and text go: the focused element, also inside a webview. With
+  // nothing focused (or one of our own buttons), the field you were last in.
   function target() {
-    let el = document.activeElement || document.body;
-    if (el.closest && el.closest('.tc-ui')) el = lastEditable || document.body;
-    return el;
+    const el = deepActive();
+    if (el && el !== document.body && !inOwnUi(el)) return el;
+    return (lastEditable && lastEditable.isConnected && lastEditable) || document.body;
   }
 
   // spec: { key, ctrl, alt, shift, meta }. Returns true if someone handled it.
@@ -401,8 +429,8 @@
       } catch (err) { console.warn('[thumbcode] editContext insert failed', err); }
     }
     if (isEditable(el)) {
-      if (document.activeElement !== el) el.focus({ preventScroll: true });
-      if (document.execCommand('insertText', false, text)) return true;
+      if (deepActive() !== el) el.focus({ preventScroll: true });
+      if (el.ownerDocument.execCommand('insertText', false, text)) return true;
     }
     for (const ch of text) sendKey({ key: ch });
     return false;
@@ -417,11 +445,16 @@
     switch (spec.key) {
       case 'Enter': insertText('\n'); break;
       case 'Tab': if (el.tagName === 'TEXTAREA') insertText('\t'); break;
-      case 'Backspace': document.execCommand('delete'); break;
-      case 'Delete': document.execCommand('forwardDelete'); break;
+      case 'Backspace': el.ownerDocument.execCommand('delete'); break;
+      case 'Delete': el.ownerDocument.execCommand('forwardDelete'); break;
       case 'ArrowLeft': case 'ArrowRight': case 'Home': case 'End':
-        if (typeof el.selectionStart === 'number') moveCaret(el, spec.key, spec.shift);
+        if (typeof el.selectionStart === 'number') { moveCaret(el, spec.key, spec.shift); break; }
+        // falls through (a rich text box, such as a chat box)
+      case 'ArrowUp': case 'ArrowDown': {
+        const [dir, unit] = { ArrowLeft: ['backward', 'character'], ArrowRight: ['forward', 'character'], ArrowUp: ['backward', 'line'], ArrowDown: ['forward', 'line'], Home: ['backward', 'lineboundary'], End: ['forward', 'lineboundary'] }[spec.key];
+        el.ownerDocument.getSelection()?.modify?.(spec.shift ? 'extend' : 'move', dir, unit);
         break;
+      }
     }
   }
 
@@ -462,16 +495,31 @@
     });
   }
 
-  // Soft keyboard letters (+ sticky Ctrl/Alt) => real shortcuts, e.g. Ctrl then "c".
-  document.addEventListener('beforeinput', (e) => {
+  // A shortcut made with the sticky keys. Copy, cut and paste belong to the
+  // browser, which ignores keys that come from a script: do them ourselves. In
+  // the terminal Ctrl+C stays "interrupt" unless something is selected, and
+  // Ctrl+X is the program's.
+  function sendShortcut(spec) {
+    const k = (spec.ctrl || spec.meta) && !spec.alt && spec.key.toLowerCase();
+    const term = inTerminal(target());
+    if (k === 'v' && (term || !spec.shift)) { paste(); return; }
+    if (k === 'c' && (term ? spec.shift || selectedText() : !spec.shift)) { clip('copy'); return; }
+    if (k === 'x' && !term && !spec.shift) { clip('cut'); return; }
+    sendKey(spec);
+  }
+
+  // Soft keyboard letters (+ sticky Ctrl/Alt) => real shortcuts, e.g. Ctrl then
+  // "c". (Also attached inside webviews, see guardFrames.)
+  function stickyInput(e) {
     if (!(mods.ctrl || mods.alt || mods.meta) || inOwnUi(e.target)) return;
     if (e.data && e.data.length >= 1 && /^insert(Text|CompositionText)$/.test(e.inputType)) {
       const ch = e.data.slice(-1);
       if (e.cancelable) {
         e.preventDefault();
         e.stopImmediatePropagation();
-        sendKey(Object.assign(modSpec(), { key: ch }));
+        const spec = Object.assign(modSpec(), { key: ch });
         consumeMods();
+        sendShortcut(spec);
       } else {
         // Composition (e.g. Gboard suggestions): let the letter land, then remove it.
         const spec = Object.assign(modSpec(), { key: ch });
@@ -480,11 +528,12 @@
         setTimeout(() => {
           try { el.blur(); el.focus({ preventScroll: true }); } catch { /* ignore */ }
           sendKey({ key: 'Backspace' });
-          sendKey(spec);
+          sendShortcut(spec);
         }, 0);
       }
     }
-  }, true);
+  }
+  document.addEventListener('beforeinput', stickyInput, true);
 
   // Hardware keyboard + sticky modifiers.
   document.addEventListener('keydown', (e) => {
@@ -492,7 +541,7 @@
     if (e.key === 'Unidentified' || e.keyCode === 229 || /^(Control|Alt|Shift|Meta)$/.test(e.key)) return;
     e.preventDefault();
     e.stopImmediatePropagation();
-    sendKey({
+    sendShortcut({
       key: e.key, ctrl: e.ctrlKey || !!mods.ctrl, alt: e.altKey || !!mods.alt,
       shift: e.shiftKey || !!mods.shift, meta: e.metaKey || !!mods.meta,
     });
@@ -533,28 +582,85 @@
     sendKey(parseCombo(c), el);
   }
 
-  async function paste() {
-    let text = '';
-    try { text = await navigator.clipboard.readText(); } catch (e) {
-      return toast('Clipboard blocked: allow clipboard access for this site (needs HTTPS)');
+  const inTerminal = (el) => !!(el && el.closest && el.closest('.xterm'));
+
+  // The selected text of a field, the editor or the terminal, '' if none.
+  // The editor and the terminal keep their own selection: they are asked with
+  // a "copy" event that has its own clipboard. (With nothing selected the
+  // editor gives the whole line, like Ctrl+C does.)
+  function selectedText(el = target()) {
+    if (/^(INPUT|TEXTAREA)$/.test(el.tagName) && !el.closest('.monaco-editor, .xterm')) {
+      try { return el.value.slice(el.selectionStart, el.selectionEnd); } catch { return ''; }
     }
-    if (!text) return;
-    const el = target();
-    try {
+    if (el.closest && el.closest('.monaco-editor, .xterm')) {
       const dt = new DataTransfer();
-      dt.setData('text/plain', text);
-      const ev = new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true });
-      el.dispatchEvent(ev);
-      if (ev.defaultPrevented) return;
-    } catch { /* fall through */ }
-    insertText(text);
+      el.dispatchEvent(new ClipboardEvent('copy', { clipboardData: dt, bubbles: true, cancelable: true }));
+      return dt.getData('text/plain');
+    }
+    return String(el.ownerDocument.getSelection() || '');
   }
 
-  function clip(kind) {
-    const el = target();
-    if (el !== document.activeElement) el.focus({ preventScroll: true });
-    if (!document.execCommand(kind)) combo('mod+' + (kind === 'copy' ? 'c' : 'x'));
-    if (kind === 'copy') toast('Copied');
+  async function writeClipboard(text) {
+    try { await navigator.clipboard.writeText(text); return true; } catch { /* no HTTPS, or not allowed */ }
+    let done = false;
+    const give = (e) => { e.clipboardData.setData('text/plain', text); e.preventDefault(); e.stopImmediatePropagation(); done = true; };
+    // Browsers only run "copy" with a selection, or if beforecopy asks for it.
+    const allow = (e) => e.preventDefault();
+    window.addEventListener('beforecopy', allow, true);
+    window.addEventListener('copy', give, true);
+    try { document.execCommand('copy'); } finally {
+      window.removeEventListener('beforecopy', allow, true);
+      window.removeEventListener('copy', give, true);
+    }
+    return done;
+  }
+
+  async function clip(kind, el = target()) {
+    const text = selectedText(el);
+    if (!text) return toast('Nothing selected');
+    if (!await writeClipboard(text)) return toast('Could not copy: the browser blocked the clipboard');
+    if (kind === 'cut' && !inTerminal(el)) {
+      if (el.closest('.monaco-editor')) el.dispatchEvent(new ClipboardEvent('cut', { clipboardData: new DataTransfer(), bubbles: true, cancelable: true }));
+      else el.ownerDocument.execCommand('delete');
+    }
+    toast(kind === 'cut' ? 'Cut' : 'Copied');
+  }
+
+  async function paste(el = target()) {
+    let text;
+    try { text = await navigator.clipboard.readText(); } catch { return pasteBox(el); }
+    if (text) pasteInto(el, text); else toast('The clipboard has no text');
+  }
+  function pasteInto(el, text) {
+    if (!el.isConnected) el = target();
+    const ev = new ClipboardEvent('paste', { clipboardData: new DataTransfer(), bubbles: true, cancelable: true });
+    ev.clipboardData.setData('text/plain', text);
+    el.dispatchEvent(ev);
+    // The terminal takes the text without saying so; inserting it as well
+    // would paste twice.
+    if (ev.defaultPrevented || inTerminal(el)) return;
+    if (deepActive() !== el && isEditable(el)) el.focus({ preventScroll: true });
+    insertText(text);
+  }
+  // The browser won't let the page read the clipboard (no HTTPS, or not
+  // allowed): the phone's own Paste still works in a text box.
+  function pasteBox(el) {
+    document.getElementById('tc-paste')?.remove();
+    const close = () => box.remove();
+    const area = h('textarea', { class: 'pk-input', rows: 3, placeholder: 'Long-press here, then Paste' });
+    const box = h('div', { id: 'tc-paste', class: 'tc-ui pk-modal' }, h('div', { class: 'pk-modal-card' },
+      h('div', { class: 'pk-modal-head' }, h('b', {}, 'Paste'), h('button', { class: 'pk-btn pk-ghost', onclick: close }, '✕')),
+      h('div', { class: 'pk-modal-body' }, area,
+        h('p', { class: 'pk-help' }, 'To paste with one tap, allow clipboard access for this site in the browser (it needs HTTPS).'))));
+    area.addEventListener('paste', (e) => {
+      e.preventDefault();
+      const text = e.clipboardData.getData('text/plain');
+      close();
+      if (el.isConnected) el.focus({ preventScroll: true });
+      if (text) pasteInto(el, text);
+    });
+    document.body.append(box);
+    area.focus();
   }
 
   let lastEditable = null;
@@ -572,7 +678,11 @@
     const visible = (e) => e && e.isConnected && !inOwnUi(e) && e.getClientRects().length > 0 && !e.readOnly && !e.disabled;
     const pick = (sel) => [...document.querySelectorAll(sel)].find(visible);
     const EDIT = '.monaco-editor .native-edit-context, .monaco-editor textarea.inputarea';
-    const t = (visible(lastEditable) && lastEditable) ||
+    loud();
+    // A drawer covers the file: type in the drawer, not in what's behind it.
+    const drawer = isPhone() && (sidebarOpen() || auxOpen()) && document.querySelector(PARTS[sidebarOpen() ? 'left' : 'right']);
+    const t = (drawer && ((visible(lastEditable) && drawer.contains(lastEditable) && lastEditable) || panelField(drawer) || keyboardCatcher())) ||
+      (visible(lastEditable) && lastEditable) ||
       pick(`.monaco-editor.focused .native-edit-context, .monaco-editor.focused textarea.inputarea`) ||
       pick(`.part.editor ${EDIT.replace(', ', ', .part.editor ')}`) ||   // an open file
       pick('.xterm-helper-textarea') ||                                   // a terminal
@@ -581,7 +691,7 @@
     // Already focused but the keyboard was swiped away: re-focus to bring it
     // back. Not while it's open: blur + focus would close and reopen it.
     trace('showKeyboard target', tlbl(t), 'active', tlbl(document.activeElement), 'kbOpen?', keyboardOpen());
-    if (document.activeElement === t) { if (keyboardOpen()) return; trace('  -> blur+refocus'); t.blur(); }
+    if (deepActive() === t) { if (keyboardOpen()) return; trace('  -> blur+refocus'); t.blur(); }
     t.focus({ preventScroll: true });
   }
 
@@ -611,6 +721,26 @@
       return;
     }
     kbTapTimer = setTimeout(() => { kbTapTimer = null; toggleKeyboard(); setTimeout(update, 400); }, DOUBLE_TAP_MS);
+  }
+
+  // Selecting text and scrolling put focus in the editor or terminal. If the
+  // phone keyboard is down it stays down: the field is marked for that (quiet)
+  // until you really tap into it, or tap ⌨.
+  let quietEl = null;
+  function quiet(el) {
+    if (!el || cfg.kbLock || !IS_TOUCH || keyboardOpen() || quietEl === el) return;
+    loud();
+    if (document.activeElement === el) el.blur();
+    noKeyboard(el);
+    quietEl = el;
+  }
+  function loud() {
+    const el = quietEl;
+    quietEl = null;
+    if (!el || el.dataset.pkIm === undefined || cfg.kbLock === 'closed') return;
+    if (el.dataset.pkIm) el.setAttribute('inputmode', el.dataset.pkIm); else el.removeAttribute('inputmode');
+    delete el.dataset.pkIm;
+    noKbEls.delete(el);
   }
 
   const noKbEls = new Set(); // every field we changed, also inside webview frames
@@ -807,6 +937,9 @@
         doc.addEventListener('pointerdown', lock, true);
         doc.addEventListener('touchstart', lock, { capture: true, passive: true });
         doc.addEventListener('focusin', lock, true);
+        // Focus moving inside the frame isn't seen from the page.
+        for (const t of ['focusin', 'focusout']) doc.addEventListener(t, () => setTimeout(update, 350));
+        doc.addEventListener('beforeinput', stickyInput, true);
       }
       for (const f of doc.querySelectorAll('iframe')) {
         let inner = null;
@@ -845,19 +978,19 @@
     down: { label: '↓', key: 'ArrowDown', repeat: true },
     left: { label: '←', key: 'ArrowLeft', repeat: true },
     right: { label: '→', key: 'ArrowRight', repeat: true },
-    home: { label: 'Home', key: 'Home' },
-    end: { label: 'End', key: 'End' },
+    home: { label: 'Home', title: 'Start of line', key: 'Home' },
+    end: { label: 'End', title: 'End of line', key: 'End' },
     pgup: { label: 'PgUp', key: 'PageUp', repeat: true },
     pgdn: { label: 'PgDn', key: 'PageDown', repeat: true },
     bksp: { label: '⌫', title: 'Backspace', key: 'Backspace', repeat: true },
     del: { label: 'Del', key: 'Delete', repeat: true },
     enter: { label: '⏎', title: 'Enter', key: 'Enter', repeat: true },
     space: { label: '␣', title: 'Space', text: ' ', repeat: true },
-    undo: { label: '↶', title: 'Undo', combo: 'mod+z', repeat: true },
+    undo: { label: '↶', title: 'Undo (⇧ first: redo)', combo: 'mod+z', repeat: true },
     redo: { label: '↷', title: 'Redo', combo: 'mod+shift+z', repeat: true },
-    copy: { label: 'Copy', run: () => clip('copy') },
-    cut: { label: 'Cut', run: () => clip('cut') },
-    paste: { label: 'Paste', run: paste },
+    copy: { label: 'Copy', icon: 'copy', run: () => clip('copy') },
+    cut: { label: 'Cut', icon: 'screen-cut', run: () => clip('cut') },
+    paste: { label: 'Paste', icon: 'clippy', run: () => paste() },
     selall: { label: 'All', title: 'Select all', combo: 'mod+a' },
     selline: { label: 'Line', title: 'Select line', combo: 'mod+l', repeat: true },
     selword: { label: 'Word', title: 'Add next occurrence', combo: 'mod+d', repeat: true },
@@ -895,10 +1028,15 @@
   function doKey(def) {
     if (def.mod) { cycleMod(def.mod); return; }
     if (def.run) { def.run(); consumeMods(); return; }
-    if (def.combo) { if (def.wb) wbCombo(def.combo); else sendKey(parseCombo(def.combo)); consumeMods(); return; }
+    if (def.combo) {
+      const spec = parseCombo(def.combo);
+      if (mods.shift) spec.shift = true; // ⇧ then undo = redo
+      if (def.wb) wbCombo(def.combo); else sendKey(spec);
+      consumeMods(); return;
+    }
     if (def.key) { pressKey(Object.assign(modSpec(), { key: def.key })); consumeMods(); return; }
     if (def.text !== undefined) {
-      if (mods.ctrl || mods.alt || mods.meta) sendKey(Object.assign(modSpec(), { key: def.text }));
+      if (mods.ctrl || mods.alt || mods.meta) sendShortcut(Object.assign(modSpec(), { key: def.text }));
       else insertText(def.text);
       consumeMods();
     }
@@ -964,10 +1102,10 @@
     const def = resolveToken(tok);
     if (!def) return null;
     const b = keepFocus(h('div', {
-      class: 'pk-key' + (def.mod ? ' pk-mod' : '') + (def.pad ? ' pk-pad' : '') + (def.label.length > 2 ? ' pk-wide' : ''),
+      class: 'pk-key' + (def.mod ? ' pk-mod' : '') + (def.pad ? ' pk-pad' : '') + (def.label.length > 2 && !def.icon ? ' pk-wide' : ''),
       role: 'button', title: def.title || def.label, 'aria-label': def.title || def.label,
       'data-mod': def.mod || false,
-    }, def.label));
+    }, def.icon ? h('span', { class: 'codicon codicon-' + def.icon }) : def.label));
     if (def.pad) { setupPad(b); return b; }
 
     let timer = null, repeated = false;
@@ -1122,7 +1260,7 @@
     // otherwise every flicker would remember a shorter screen and push the
     // ⌨ button further up.
     const h = realInnerHeight();
-    if (!fullH || (!kbOpen && (h >= fullH - 150 || (noFieldSince && Date.now() - noFieldSince > 1500)))) fullH = h;
+    if (!fullH || (!kbOpen && (h >= fullH - kbMin(fullH) || (noFieldSince && Date.now() - noFieldSince > 1500)))) fullH = h;
     else if (h > fullH) fullH = h;
     return fullH;
   }
@@ -1322,7 +1460,11 @@
       if (e.touches.length === 1 || !g || g.ended) {
         scrollTouch = { mode: e.touches.length > 1 ? 'fast' : 'normal', caught, targets: new Map(), last: new Map(), pts: [], restX: 0, restY: 0, dx: 0, dy: 0 };
         const mine = scrollTouch;
-        if (e.touches.length === 1 && cfg.scrollPrecise < 1) holdTimer = setTimeout(() => { if (!mine.dragged && mine.fingers === 1) mine.mode = 'precise'; }, HOLD_MS);
+        if (e.touches.length === 1) holdTimer = setTimeout(() => {
+          if (mine.dragged || mine.fingers !== 1) return;
+          mine.held = true; // lifted without moving: selects a word (setupSelect)
+          if (cfg.scrollPrecise < 1) mine.mode = 'precise';
+        }, HOLD_MS);
       } else { g.mode = 'fast'; g.told = false; g.pts = []; }
       scrollTouch.fingers = e.touches.length;
       scrollTouch.from = middle(e);
@@ -1361,7 +1503,8 @@
       for (const type of ['gesturetap', 'gesturecontextmenu']) {
         window.addEventListener(lib + type, (e) => {
           const g = scrollTouch;
-          if (g && (g.caught || g.zoomed || g.taken || (g.dragged && g.mode !== 'normal'))) swallow(e);
+          if (g && (g.caught || g.zoomed || g.taken || (g.dragged && g.mode !== 'normal'))) return swallow(e);
+          onTextTap(e, g, swallow);
         }, true);
       }
     }
@@ -1381,6 +1524,225 @@
         set('defaultPrevented', false); set('ctrlKey', false); set('altKey', false);
       }
     }, { capture: true, passive: false });
+  }
+
+  /* ================================================================ */
+  /* Selecting text by touch: long-press, handles, copy bar            */
+  /* ================================================================ */
+
+  // The editor and the terminal draw their text themselves, so the phone's own
+  // selection doesn't work there, and Thumbcode's right-click menu takes the
+  // focus: the keyboard drops and comes back. So, as elsewhere on a phone:
+  // hold a word to select it, drag the handles, use the small bar. None of it
+  // takes focus. The selecting itself is done with mouse events, which both
+  // understand (dragging past the edge scrolls, too).
+  let sel = null; // { kind, root, field, start, end }; start/end: { x, y, h } on screen, or null if out of view
+  let selUi = null;
+
+  // One step of a mouse action at a point of root.
+  function mouse(type, root, x, y, detail = 1, shift = false) {
+    const el = document.elementsFromPoint(x, y).find((e) => root.contains(e) && !inOwnUi(e)) || root.querySelector('.view-lines, .xterm-screen');
+    const at = { bubbles: true, cancelable: true, composed: true, view: window, clientX: x, clientY: y, buttons: type === 'up' ? 0 : 1, detail, shiftKey: shift };
+    el.dispatchEvent(new PointerEvent('pointer' + type, { ...at, button: type === 'move' ? -1 : 0, pointerId: 9999, pointerType: 'mouse', isPrimary: true }));
+    el.dispatchEvent(new MouseEvent('mouse' + type, { ...at, button: 0 }));
+  }
+  function mouseClick(root, x, y, detail, shift) { mouse('down', root, x, y, detail, shift); mouse('up', root, x, y, detail, shift); }
+
+  // --- terminal: cells. A program that uses the mouse itself (vim, Claude
+  // Code) only leaves the selection to the terminal while Shift is down.
+  const termShift = (root) => root.classList.contains('enable-mouse-events');
+  function termGrid(root) {
+    const r = root.querySelector('.xterm-screen').getBoundingClientRect();
+    const f = root.querySelector('.xterm-helper-textarea').style;
+    const w = parseFloat(f.width), ht = parseFloat(f.lineHeight) || parseFloat(f.height);
+    if (!(w > 2) || !(ht > 4)) return null;
+    const cols = Math.round(r.width / w), rows = Math.round(r.height / ht);
+    return { r, w: r.width / cols, h: r.height / rows, cols, rows };
+  }
+  function termSelect(root, g, a, b) {
+    const x = (c) => g.r.left + Math.min(c * g.w, g.r.width - 1), y = (row) => g.r.top + (row + 0.5) * g.h;
+    const shift = termShift(root);
+    mouse('down', root, x(a.col), y(a.row), 1, shift);
+    mouse('move', root, x(b.col), y(b.row), 1, shift);
+    mouse('up', root, x(b.col), y(b.row), 1, shift);
+  }
+  function termWord(s, x, y) {
+    const g = termGrid(s.root);
+    if (!g) return false;
+    const col = Math.min(g.cols - 1, Math.max(0, Math.floor((x - g.r.left) / g.w)));
+    const row = Math.min(g.rows - 1, Math.max(0, Math.floor((y - g.r.top) / g.h)));
+    // The text left and right of the finger on this row gives the word.
+    const read = (from, to) => { if (from === to) return ''; termSelect(s.root, g, { col: from, row }, { col: to, row }); return selectedText(s.field); };
+    const WORD = `[^\\s'"\`()\\[\\]{}<>|,;]*`;
+    const left = new RegExp(WORD + '$').exec(read(0, col))[0].length, right = new RegExp('^' + WORD).exec(read(col, g.cols))[0].length;
+    if (!right) { mouseClick(s.root, x, y, 1, termShift(s.root)); return true; } // a blank: only Paste
+    termSelect(s.root, g, { col: col - left, row }, { col: col + right, row });
+    const at = (c) => ({ x: g.r.left + c * g.w, y: g.r.top + (row + 0.5) * g.h, h: g.h });
+    s.start = at(col - left); s.end = at(col + right);
+    return true;
+  }
+
+  // --- editor: the ends of the selection are where it's drawn.
+  function editorEnds(s) {
+    const box = s.root.getBoundingClientRect();
+    // (The rounded corners are 10px pieces beside the text, each followed by a cover.)
+    const rects = [...s.root.querySelectorAll('.view-overlays .selected-text')].filter((e) => !e.nextElementSibling?.classList.contains('monaco-editor-background')).map((e) => e.getBoundingClientRect()).filter((r) => r.width > 0)
+      .sort((a, b) => a.top - b.top || a.left - b.left);
+    const inView = (p) => p.y > box.top && p.y < box.bottom && p.x >= box.left && p.x <= box.right ? p : null;
+    const a = rects[0], b = rects[rects.length - 1];
+    s.any = !!a;
+    s.start = a ? inView({ x: a.left, y: a.top + a.height / 2, h: a.height }) : null;
+    s.end = b ? inView({ x: b.right, y: b.top + b.height / 2, h: b.height }) : null;
+  }
+
+  // A tap or long-press that Thumbcode's touch handling is about to act on.
+  // The event goes to every target around the finger, also to the whole panel:
+  // it's handled at the first one, by what was really touched.
+  function onTextTap(e, g, swallow) {
+    if (!g) return;
+    const held = g.held && !g.dragged;
+    if (g.text) { if (held) swallow(e); return; }
+    const el = e.initialTarget instanceof Element ? e.initialTarget : e.target;
+    const term = el.closest('.xterm'), ed = !term && el.closest('.lines-content') && el.closest('.monaco-editor');
+    if (!term && !ed) return;
+    g.text = true;
+    const root = term || ed;
+    const field = root.querySelector(term ? '.xterm-helper-textarea' : '.native-edit-context, textarea.inputarea');
+    const x = e.pageX, y = e.pageY;
+    if (held) {
+      swallow(e);
+      buzz();
+      quiet(field);
+      const s = { kind: term ? 'term' : 'editor', root, field, start: null, end: null, x, y };
+      if (term) { if (!termWord(s, x, y)) { mouseClick(root, x, y, 1, termShift(root)); mouseClick(root, x, y, 2, termShift(root)); } }
+      else { mouseClick(root, x, y, 1); mouseClick(root, x, y, 2); }
+      showSel(s);
+      return;
+    }
+    if (e.type.endsWith('contextmenu')) return;
+    // A real tap: the keyboard may come. If the field still has focus but the
+    // keyboard was put away, focus has to leave first for it to come back.
+    loud();
+    if (IS_TOUCH && !cfg.kbLock && field && document.activeElement === field && !keyboardOpen()) field.blur();
+    if (term) field?.focus({ preventScroll: true });
+    else if (e.tapCount === 2) setTimeout(() => showSel({ kind: 'editor', root, field, start: null, end: null, x, y }, true), 60); // double tap: a word
+  }
+
+  function hideSel() { sel = null; selUi?.remove(); selUi = null; }
+  // Draws the bar and the handles once the editor has painted the selection.
+  function showSel(s, onlyIfAny) {
+    sel = s;
+    setTimeout(() => {
+      if (sel !== s || !s.root.isConnected) return;
+      if (s.kind === 'editor') editorEnds(s);
+      const any = s.kind === 'editor' ? s.any : !!(s.start || s.end);
+      if (!any && onlyIfAny) return hideSel();
+      drawSel(s, any);
+    }, 50);
+  }
+  function drawSel(s, any) {
+    selUi?.remove();
+    const act = (fn) => () => { buzz(); fn(); };
+    const button = (label, fn) => keepFocus(h('div', { class: 'tc-selbtn', role: 'button', onclick: act(fn) }, label));
+    const bar = h('div', { class: 'tc-selbar' },
+      any ? button('Copy', () => { clip('copy', s.field); hideSel(); }) : null,
+      any && s.kind === 'editor' ? button('Cut', () => { clip('cut', s.field); hideSel(); }) : null,
+      button('Paste', () => { paste(s.field); hideSel(); }),
+      s.kind === 'editor' ? button('All', () => { sendKey(parseCombo('mod+a'), s.field); showSel(s); }) : null,
+      s.kind === 'editor' ? button('⋯', () => { // Thumbcode's own menu
+        const p = s.start || s.end || s;
+        hideSel();
+        const el = document.elementsFromPoint(p.x + 2, p.y).find((e) => s.root.contains(e)) || s.root;
+        el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, view: window, clientX: p.x + 2, clientY: p.y, button: 2 }));
+      }) : null);
+    selUi = h('div', { id: 'tc-sel', class: 'tc-ui' }, bar);
+    for (const which of ['start', 'end']) if (any && s[which]) selUi.append(handle(s, which));
+    document.body.append(selUi);
+    // Above the selection, else below it; never under the key bar.
+    const top = (s.start || s).y - (s.start ? s.start.h / 2 : 12), bottom = (s.end || s.start || s).y + 34;
+    const lowest = realInnerHeight() - kbBase - bar.offsetHeight - 6;
+    const above = top - bar.offsetHeight - 8;
+    bar.style.top = Math.max(4, Math.min(above >= 4 ? above : bottom, lowest)) + 'px';
+    const mid = s.start && s.end && Math.abs(s.start.y - s.end.y) < 4 ? (s.start.x + s.end.x) / 2 : (s.start || s.end || s).x;
+    bar.style.left = Math.max(6, Math.min(mid - bar.offsetWidth / 2, document.documentElement.clientWidth - bar.offsetWidth - 6)) + 'px';
+  }
+  function handle(s, which) {
+    const el = h('div', { class: 'tc-selhandle ' + which });
+    const put = (p) => { el.style.left = p.x + 'px'; el.style.top = p.y + p.h / 2 + 'px'; };
+    put(s[which]);
+    let drag = null;
+    // The editor follows every pointer while the "mouse" is down: only ours, not the finger.
+    for (const t of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) el.addEventListener(t, (e) => e.stopPropagation());
+    el.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      try { el.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+      selUi.classList.add('dragging'); // out of the way when the editor looks for the text under the finger
+      const p = s[which], other = s[which === 'start' ? 'end' : 'start'];
+      drag = { dx: p.x - e.clientX, dy: p.y - e.clientY, shift: s.kind === 'term' && termShift(s.root), last: p };
+      quiet(s.field);
+      if (other) {
+        // Start over from the other end. The click first: pressing on selected
+        // text would drag the text itself.
+        mouseClick(s.root, other.x, other.y, 1, drag.shift);
+        mouse('down', s.root, other.x, other.y, 1, drag.shift);
+      } else mouse('down', s.root, p.x, p.y, 1, true); // the other end is out of view: extend
+      mouse('move', s.root, p.x, p.y, 1, drag.shift);
+    });
+    el.addEventListener('pointermove', (e) => {
+      if (!drag) return;
+      const p = { x: e.clientX + drag.dx, y: e.clientY + drag.dy, h: s[which].h };
+      drag.last = p;
+      put(p);
+      mouse('move', s.root, p.x, p.y, 1, drag.shift);
+    });
+    const end = () => {
+      if (!drag) return;
+      const { last, shift } = drag;
+      drag = null;
+      mouse('up', s.root, last.x, last.y, 1, shift);
+      if (s.kind === 'term') {
+        const g = termGrid(s.root), other = which === 'start' ? 'end' : 'start';
+        if (!g || !selectedText(s.field)) return hideSel();
+        if (last.y < g.r.top || last.y > g.r.bottom) s[other] = null; // it scrolled
+        const row = Math.max(0, Math.min(g.rows - 1, Math.floor((last.y - g.r.top) / g.h))), col = Math.max(0, Math.min(g.cols, Math.round((last.x - g.r.left) / g.w)));
+        s[which] = { x: g.r.left + col * g.w, y: g.r.top + (row + 0.5) * g.h, h: g.h };
+        const { start: a, end: b } = s;
+        if (a && b && (a.y > b.y + 1 || (Math.abs(a.y - b.y) <= 1 && a.x > b.x))) { s.start = b; s.end = a; } // crossed over
+      }
+      showSel(s);
+    };
+    el.addEventListener('pointerup', end);
+    el.addEventListener('pointercancel', end);
+    return el;
+  }
+
+  function setupSelect() {
+    if (!IS_TOUCH) return;
+    window.addEventListener('touchstart', (e) => {
+      if (inOwnUi(e.target)) return;
+      // The terminal takes focus as soon as it's touched, also to scroll or select.
+      const term = e.target.closest && e.target.closest('.xterm');
+      if (term) quiet(term.querySelector('.xterm-helper-textarea'));
+      const s = sel;
+      hideSel();
+      if (!s || s.kind !== 'editor') return;
+      // Scrolling the editor keeps the selection: show the handles again once
+      // the finger is up and the text stands still.
+      let g = null, last = null;
+      const settle = () => {
+        g ||= scrollTouch;
+        if (sel || !g || scrollTouch !== g || (g.ended && !g.dragged)) return;
+        const now = s.root.querySelector('.view-lines')?.getBoundingClientRect().top;
+        if (g.ended && now === last) { showSel(s, true); return; }
+        last = now;
+        setTimeout(settle, 150);
+      };
+      setTimeout(settle, 0);
+    }, { capture: true, passive: true });
+    // Typing, or a screen that changes size (keyboard, rotation), moves the text.
+    window.addEventListener('keydown', (e) => { if (sel && !(OWN.has(e) && e.code === 'KeyA')) hideSel(); }, true);
+    window.addEventListener('beforeinput', () => { if (sel) hideSel(); }, true);
+    window.addEventListener('resize', () => { if (sel && !ownResize) { const s = sel; if (s.kind === 'editor') showSel(s, true); else hideSel(); } });
   }
 
   /* ================================================================ */
@@ -1772,7 +2134,7 @@
           h('div', { class: 'pk-section' }, 'About & uninstall'),
           aboutBox),
         h('div', { class: 'pk-modal-foot' },
-          h('button', { class: 'pk-btn pk-ghost', onclick: () => { cfg = Object.assign({}, DEFAULTS, { v3: true, v4: true, v5: true }); save(); buildBar(); tidyTopBar(); panel.remove(); toast('Reset to defaults'); } }, 'Reset'),
+          h('button', { class: 'pk-btn pk-ghost', onclick: () => { cfg = Object.assign({}, DEFAULTS, { v3: true, v4: true, v5: true, v8: true }); save(); buildBar(); tidyTopBar(); panel.remove(); toast('Reset to defaults'); } }, 'Reset'),
           h('button', {
             class: 'pk-btn', onclick: () => {
               cfg.barMode = mode.value;
@@ -2256,6 +2618,116 @@
   }
   function scheduleMerge(ms = 300) { clearTimeout(mergeTimer); mergeTimer = setTimeout(mergeSplits, ms); }
 
+  /* ================================================================ */
+  /* An opened side panel takes over the typing                        */
+  /* ================================================================ */
+
+  // Thumbcode opens a side panel (the title bar buttons, Ctrl+B, ☰) without
+  // moving the cursor: what you type for the chat ends up in the file. So the
+  // cursor goes to the panel's text box, or at least leaves the file.
+  const PARTS = { left: '.monaco-workbench .part.sidebar', right: '.monaco-workbench .part.auxiliarybar' };
+  const partOpen = (side) => (side === 'left' ? sidebarOpen() : auxOpen());
+
+  // The webviews shown in a panel. They aren't inside it in the page, only on top of it.
+  function panelFrames(part) {
+    const p = part.getBoundingClientRect();
+    return [...document.querySelectorAll('iframe.webview')].filter((f) => {
+      const r = f.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+      return r.width > 0 && r.height > 0 && getComputedStyle(f).visibility !== 'hidden' && x > p.left && x < p.right && y > p.top && y < p.bottom;
+    });
+  }
+  // The text box to type in: a chat's, else the first one.
+  function panelField(part) {
+    const usable = (e) => isEditable(e) && !e.readOnly && !e.disabled && e.getClientRects().length > 0 && !e.closest('.monaco-tree-type-filter');
+    const FIELDS = 'textarea, input, [contenteditable], .native-edit-context';
+    const own = [...part.querySelectorAll('.interactive-input-part :is(textarea, .native-edit-context)'), ...part.querySelectorAll(FIELDS)].find(usable);
+    if (own) return own;
+    for (const f of panelFrames(part)) {
+      try {
+        let doc = f.contentDocument;
+        for (let inner; (inner = doc.querySelector('iframe')) && inner.contentDocument;) doc = inner.contentDocument;
+        const all = [...doc.querySelectorAll(FIELDS)].filter(usable);
+        const box = all.filter((e) => e.tagName !== 'INPUT').pop() || all[0]; // a chat's box is the last one, below the messages
+        if (box) return box;
+      } catch { /* another site's page */ }
+    }
+    return null;
+  }
+
+  function setupPanelFocus() {
+    let inputAt = 0; // panels that open by themselves leave the cursor alone
+    for (const t of ['pointerdown', 'pointerup', 'touchend', 'keydown']) window.addEventListener(t, () => { inputAt = Date.now(); }, true);
+    let run = 0, tookFrom = null;
+
+    function enter(side) {
+      const id = ++run, part = document.querySelector(PARTS[side]), started = Date.now();
+      if (!part) return;
+      // On a phone the keyboard stays as it is: open, it types into the panel; closed, it stays closed.
+      const touch = touchOnly(), typing = !touch || !!cfg.kbLock || kbOpen;
+      const step = () => {
+        if (id !== run || !partOpen(side)) return;
+        const again = () => { if (Date.now() - started < 3000) setTimeout(step, 100); };
+        const top = document.activeElement, el = deepActive();
+        if (top && top.closest && top.closest('.quick-input-widget, .monaco-dialog-box, .monaco-menu-container, .context-view, .tc-ui') && top !== catcher) return again();
+        const inside = part.contains(top) || panelFrames(part).includes(top);
+        if (inside && (isEditable(el) || top.tagName !== 'IFRAME')) return; // Thumbcode did it itself
+        const box = typing && panelField(part);
+        if (box) {
+          if (!inside && isEditable(el)) tookFrom = el;
+          box.focus({ preventScroll: true });
+          if (deepActive() === box) return;
+        }
+        // No text box (yet: an extension's panel takes a moment to load). With
+        // the keyboard open wait a little, or it would close and not come back.
+        if (!inside && isEditable(el) && el !== catcher && cfg.kbLock !== 'open' && (!touch || !kbOpen || Date.now() - started > 600)) {
+          tookFrom = el;
+          el.blur();
+        }
+        again();
+      };
+      step();
+    }
+    // Closed again: back to where you were typing. (Not on a phone: the keyboard would pop up.)
+    function leave() {
+      const el = tookFrom;
+      run++; tookFrom = null;
+      if (!el || touchOnly()) return;
+      setTimeout(() => {
+        const a = document.activeElement;
+        const lost = !a || a === document.body || !a.getClientRects().length || getComputedStyle(a).visibility === 'hidden';
+        if (lost && el.isConnected && el.getClientRects().length) el.focus({ preventScroll: true });
+      }, 60);
+    }
+
+    // Tapping somewhere yourself always wins.
+    let menuSide = null; // the panel whose "…" menu (views that don't fit) is open
+    const inMenu = (e) => !!(e.target.closest && e.target.closest('.context-view, .monaco-menu-container'));
+    window.addEventListener('pointerdown', (e) => { run++; if (!inMenu(e)) menuSide = null; }, true);
+    window.addEventListener('click', (e) => {
+      const side = menuSide;
+      if (side && inMenu(e)) { menuSide = null; setTimeout(() => { if (partOpen(side)) enter(side); }, 150); }
+    }, true);
+    waitFor(wb, 30000).then(() => {
+      let was = { left: sidebarOpen(), right: auxOpen() };
+      new MutationObserver(() => {
+        const now = { left: sidebarOpen(), right: auxOpen() }, before = was;
+        was = now;
+        for (const side of ['left', 'right']) {
+          if (now[side] === before[side]) continue;
+          if (!now[side]) leave(); else if (Date.now() - inputAt < 1500) enter(side);
+        }
+      }).observe(wb(), { attributes: true, attributeFilter: ['class'] });
+      // Switching to another view in an open panel.
+      document.addEventListener('click', (e) => {
+        const icon = e.target.closest && e.target.closest('.composite-bar .action-item');
+        if (!icon) return;
+        const side = icon.closest('.part.auxiliarybar') ? 'right' : icon.closest('.part.activitybar, .part.sidebar') ? 'left' : null;
+        if (side && icon.querySelector('.codicon-more')) menuSide = side;
+        else if (side) setTimeout(() => { if (partOpen(side)) enter(side); }, 50);
+      }, true);
+    });
+  }
+
   function setupPhone() {
     burger = keepFocus(h('div', { id: 'pk-burger', class: 'tc-ui hidden', role: 'button', title: 'Explorer, Search, Git, Extensions…', onclick: toggleDrawer }, '☰'));
     document.body.append(burger);
@@ -2593,6 +3065,7 @@
     document.documentElement.classList.add('tc', IS_TOUCH ? 'tc-touch' : 'tc-fine');
     buildFab();
     buildBar();
+    setupPanelFocus();
     setupPhone();
     setupTopBar();
     setInterval(checkLogin, 120000);
@@ -2605,6 +3078,7 @@
     setupGestures();
     setupNotificationSwipe();
     setupKbLock();
+    setupSelect();
     setupScroll(); // before the zoom: it takes Ctrl+Alt + wheel
     setupEditorZoom();
     restoreZoom();
@@ -2627,6 +3101,8 @@
     if (vv) { vv.addEventListener('resize', onViewport); vv.addEventListener('scroll', onViewport); }
     window.addEventListener('resize', () => { if (!ownResize) update(); });
     window.addEventListener('orientationchange', () => setTimeout(update, 300));
+    // Safety net: the key bar follows the keyboard even if an event was missed.
+    if (IS_TOUCH) setInterval(() => { if (keyboardOpen() !== kbOpen) update(); }, 700);
     document.addEventListener('focusin', () => setTimeout(update, 350));
     document.addEventListener('focusout', () => setTimeout(update, 350));
     document.addEventListener('keydown', (e) => {

@@ -16,6 +16,7 @@ Thumbcode runs the full open-source editor ([openvscode-server](https://github.c
 On top of that it adds a mobile toolkit inspired by Acode:
 - a key bar that sits above the phone keyboard
 - sticky Ctrl/Alt/Shift
+- long-press to select, with drag handles and a Copy / Cut / Paste bar, in files and the terminal
 - a cursor trackpad
 - gestures and a quick-actions menu
 - a layout that stays visible when the keyboard opens

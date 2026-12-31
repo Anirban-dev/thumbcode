@@ -77,9 +77,9 @@ Word-suggesting keyboards (Gboard, SwiftKey) send letters as "composition", whic
 2. Use the dedicated keys (Save, Find, //, ⌘P) or the ☰ menu.
 3. Turn off word suggestions for the browser in your keyboard's settings.
 
-### Paste says "Clipboard blocked"
+### Paste opens a box instead of pasting
 
-Clipboard reading needs HTTPS (or `localhost`) and your permission. Allow clipboard access for the site in the browser's site settings.
+The browser didn't let Thumbcode read the clipboard. Long-press in the box and choose your phone's own Paste. For one-tap paste, clipboard reading needs HTTPS (or `localhost`) and your permission. Allow clipboard access for the site in the browser's site settings.
 
 ### The keyboard covers the editor (iPhone)
 

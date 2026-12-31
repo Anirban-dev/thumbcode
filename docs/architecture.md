@@ -92,7 +92,21 @@ Thumbcode runs editor commands by sending their keyboard shortcuts. Normally the
 
 ## Keyboard detection
 
-The key bar shows only while the on-screen keyboard is up. The page's viewport tag asks the browser to shrink the page above the keyboard (`interactive-widget=resizes-content`; Chrome, Brave, Edge, Firefox). So the key bar, at the bottom of the page, sits right on the keyboard and no keyboard size has to be computed. The keyboard counts as open when a text field has focus and the visible height dropped by more than 150 px. With nothing focused it is certainly closed, and the full height is measured again. iOS Safari doesn't shrink the page; there the bar is lifted by the gap between the layout and the visible viewport. (The VirtualKeyboard API's overlay mode is not used: Brave reports keyboard sizes that don't match the screen, which left a blank band.)
+The key bar shows only while the on-screen keyboard is up. The page's viewport tag asks the browser to shrink the page above the keyboard (`interactive-widget=resizes-content`; Chrome, Brave, Edge, Firefox). So the key bar, at the bottom of the page, sits right on the keyboard and no keyboard size has to be computed. The keyboard counts as open when a text field has focus and the visible height dropped by more than 150 px (or 30% of the full height, if that is less: a phone on its side). The field may be inside a webview: `deepActive()` looks into its frame. With nothing focused it is certainly closed, and the full height is measured again. When the phone is turned with the keyboard up, the new full height is worked out from the screen's. A check every 0.7 s catches changes no event told about. iOS Safari doesn't shrink the page; there the bar is lifted by the gap between the layout and the visible viewport. (The VirtualKeyboard API's overlay mode is not used: Brave reports keyboard sizes that don't match the screen, which left a blank band.)
+
+## Touch selection and the clipboard
+
+The editor and the terminal draw their own text, so the phone's own selection doesn't work there. `setupSelect()` takes over a long-press (`onTextTap()`, called from the gesture handlers in `setupScroll()`) and draws the handles and the bar.
+
+- **Selecting** is done with mouse events, which both understand. In the terminal, Shift is added when a program uses the mouse itself.
+- **Focus never moves.** If the keyboard is closed, `quiet()` marks the field with `inputmode="none"` before it gets focus; `loud()` undoes that on a real tap or ⌨.
+- **Reading the selection:** `selectedText()` sends the editor or terminal a `copy` event that has its own clipboard.
+- **Pasting** sends a `paste` event. The terminal handles it without calling `preventDefault()`, so its text must not be inserted again.
+- **Ctrl + C, X and V from the key bar** can't be sent as keys: the browser ignores keys that come from a script. `sendShortcut()` does the copying and pasting itself.
+
+## Focus in side panels
+
+Thumbcode shows a side panel without moving focus, so typing would go on in the file. `setupPanelFocus()` watches the workbench's classes (`nosidebar`, `noauxiliarybar`) and clicks on the view icons. It then focuses the panel's text box (`panelField()`, which also looks into webviews) or blurs the editor. An extension's panel takes a moment to load, so it keeps trying for 3 s, until you click somewhere. Panels that open without a tap, click or key press are left alone.
 
 ## Responsive layout
 

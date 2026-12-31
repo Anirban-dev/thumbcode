@@ -54,7 +54,7 @@ html.tc-touch, html.tc-touch body {
 /* No scrolling: the keys share the width. */
 .pk-row {
   display: flex;
-  gap: 3px;
+  gap: 2px;
   overflow: hidden;
   touch-action: manipulation;
 }
@@ -63,7 +63,7 @@ html.tc-touch, html.tc-touch body {
   flex: 1 1 0;
   min-width: 0;
   height: var(--pk-h);
-  padding: 0 2px;
+  padding: 0;
   overflow: hidden;
   white-space: nowrap;
   display: flex;
@@ -79,7 +79,7 @@ html.tc-touch, html.tc-touch body {
   border: 1px solid transparent;
   transition: background .08s, transform .08s;
 }
-.pk-key.pk-wide { font-family: system-ui, -apple-system, Roboto, sans-serif; font-size: 12px; }
+.pk-key.pk-wide { font-family: system-ui, -apple-system, Roboto, sans-serif; font-size: 11px; min-width: max-content; }
 .pk-key.down { background: var(--pk-accent); color: var(--pk-accent-fg); transform: scale(.96); }
 .pk-key.pk-mod.armed { border-color: var(--pk-accent); color: var(--pk-accent-fg); background: color-mix(in srgb, var(--pk-accent) 55%, var(--pk-key)); }
 .pk-key.pk-mod.locked { background: var(--pk-accent); color: var(--pk-accent-fg); box-shadow: inset 0 -3px 0 rgba(255, 255, 255, .6); }
@@ -146,6 +146,29 @@ html.tc-touch .monaco-workbench .part.statusbar > .left-items { flex-wrap: wrap;
 }
 #tc-kbfab.dragging { opacity: .7; transform: scale(1.15); transition: none; }
 #tc-kbfab.open, #tc-kbfab.locked-open { background: var(--pk-accent); color: var(--pk-accent-fg); border-color: transparent; }
+
+/* ---------------- text selection by touch (setupSelect) ---------------- */
+
+.tc-selbar {
+  position: fixed; z-index: 2147483050; display: flex; max-width: calc(100vw - 12px);
+  background: var(--pk-sheet); color: var(--pk-fg);
+  border: 1px solid var(--pk-border); border-radius: 10px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, .35);
+  user-select: none; -webkit-user-select: none; touch-action: manipulation;
+}
+.tc-selbtn { padding: 0 13px; height: 40px; line-height: 40px; font-size: 14px; cursor: pointer; }
+.tc-selbtn:active { background: var(--pk-accent); color: var(--pk-accent-fg); }
+.tc-selhandle { /* the drop is 20px; the area for the finger is bigger */
+  position: fixed; z-index: 2147483040; width: 40px; height: 36px; touch-action: none;
+}
+.tc-selhandle::before { content: ''; position: absolute; top: 0; width: 20px; height: 20px; background: var(--pk-accent); border-radius: 50%; }
+.tc-selhandle.start { transform: translateX(-30px); }
+.tc-selhandle.start::before { right: 10px; border-top-right-radius: 0; }
+.tc-selhandle.end { transform: translateX(-10px); }
+.tc-selhandle.end::before { left: 10px; border-top-left-radius: 0; }
+
+#tc-sel.dragging .tc-selbar { display: none; }
+#tc-sel.dragging .tc-selhandle { pointer-events: none; }
 
 /* ---------------- quick actions sheet ---------------- */
 

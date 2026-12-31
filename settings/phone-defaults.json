@@ -6,6 +6,7 @@
   "editor.scrollbar.verticalScrollbarSize": 14,
   "editor.scrollbar.horizontalScrollbarSize": 14,
   "editor.smoothScrolling": true,
+  "editor.dragAndDrop": false,
   "breadcrumbs.enabled": false,
   "files.autoSave": "afterDelay",
   "workbench.sash.size": 12,

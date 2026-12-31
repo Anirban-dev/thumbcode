@@ -57,12 +57,22 @@ A `.md` file has a **Preview** button (the preview icon) at the right of its tab
 - To get Thumbcode's usual buttons back, turn off **Thumbcode › Markdown Preview In Same Tab** in Settings (`"thumbcode.markdownPreviewInSameTab": false`). The title bar then shows *Open Preview to the Side* again, and Ctrl+Shift+V opens the preview as its own tab.
 - On a phone, a side-by-side preview becomes a tab, because phones keep one editor at a time.
 
+## Typing in a side panel
+
+When you open a side panel (Files, Chat, Claude Code…), the typing moves there, on phones and PCs alike:
+
+- If the panel has a text box, the cursor goes into it, so you can type right away.
+- If it has none (Explorer), the cursor leaves the file, so nothing is typed there by accident. Click or tap the file to type in it again.
+- On a PC, closing the panel puts the cursor back where it was.
+- On a phone, the keyboard doesn't pop up by itself: if it is closed, tap the text box or ⌨. If you locked it open, opening the Files drawer keeps you typing in the file.
+
 ## The key bar
 
 On a touch device, a slim one-row key bar appears **while the phone keyboard is open**. It sits right on top of the keyboard, and Thumbcode shrinks so the cursor is never hidden. When the keyboard closes, the bar goes away and the full screen is yours again.
 
 The small round **⌨ button is always on screen** (bottom center by default):
 - When the keyboard is closed, it brings up the keyboard **on any screen**, and the key bar comes with it. It types into the field you were last in, otherwise an open file, a terminal, or another text box on screen (Chat, Search, …). If there's nothing to type into, the keyboard still opens; tap a field and it stays up. It also works when you swiped the keyboard away but the cursor is still there.
+- With a drawer open, it types into the drawer's text box (a chat, Search…), never into the file behind it.
 - When the keyboard is open, it turns blue and sits just above the key bar; tap it to hide the keyboard.
 - **It stays where it is** whether the keyboard is open or not. Only if the keyboard or key bar would cover it does it move up, just far enough to sit above them. It never covers other buttons (☰, the status bar, notifications); if it would, it moves up out of the way.
 - **Drag it** anywhere on the screen. The spot is remembered on that device; ☰ → Mobile Settings → Reset puts it back.
@@ -73,29 +83,30 @@ The small round **⌨ button is always on screen** (bottom center by default):
   - *locked open* (blue, padlock): the keyboard stays up. Opening the Files drawer, tapping files, tabs or the status bar keeps you typing where you were, so the keyboard never drops. Tapping into another text box (Find, the Command Palette, a chat box) moves the typing there without closing it. Menus and dialogs still work as usual.
   - A single tap unlocks it and opens or closes the keyboard. The lock is remembered after a reload.
 
-The **☰** at the right end of the status bar, at the bottom of the screen, opens the quick-actions menu. It is in the same place on phones and on PCs with a touch screen, whether the keyboard is open or not. The ☰ key on the bar opens the same menu.
+The **☰** at the right end of the status bar, at the bottom of the screen, opens the quick-actions menu. It is in the same place on phones and on PCs with a touch screen, whether the keyboard is open or not.
 
 The bar never shows while the keyboard is closed.
 
 ```
 ┌───────────────────────────────────────────────┐
-│ Esc  ⇥  Ctrl  Alt  ⇧  ←  ↓  ↑  →  ☰           │
+│ Esc ⇥ Ctrl Alt ⇧ ↶ Home ← ↓ ↑ → End           │
 └───────────────────────────────────────────────┘
 ```
 
 It holds only keys a phone keyboard like Gboard doesn't have, in one row that fits the screen: nothing to scroll. Symbols, Backspace and Enter come from the phone keyboard itself.
 
-- **Hold** an arrow or ⇥ to repeat it.
+- **Hold** an arrow, ⇥ or ↶ to repeat it.
 - **Ctrl, Alt, ⇧** combine with the phone keyboard's keys and with the arrows (⇧ + arrows selects).
 
 | Key | Does |
 |---|---|
 | Esc, ⇥ | Escape, Tab. Tab accepts suggestions and indents. |
 | Ctrl Alt ⇧ (⌘ on iPad) | Sticky modifiers, see below |
+| ↶ | Undo. ⇧ first, then ↶: redo |
+| Home, End | Start and end of the line. ⇧ first selects up to there; Ctrl first goes to the start or end of the file |
 | ← ↓ ↑ → | Arrow keys |
-| ☰ | Quick-actions menu |
 
-Want other keys (undo, paste, the ✥ trackpad, symbols, PgUp, F-keys…)? Add them in ☰ → Mobile Settings → Key rows; see [Key tokens](#key-tokens). Keys share the row's width, so a row with fewer keys gets wider keys; use a second line for a second row. Key height is set there too (default 32 px). Turning on *Arrow-key cluster* adds the old PgUp/arrows block on the right.
+Want other keys (copy, paste, save, ☰, the ✥ trackpad, symbols, PgUp, F-keys…)? Add them in ☰ → Mobile Settings → Key rows; see [Key tokens](#key-tokens). Keys share the row's width, so a row with fewer keys gets wider keys; use a second line for a second row. Key height is set there too (default 32 px). Turning on *Arrow-key cluster* adds the old PgUp/arrows block on the right.
 
 ## Sticky modifiers
 
@@ -124,6 +135,20 @@ Put your finger on ✥ and drag:
 
 Tap ⇧ first to **select** while you drag.
 
+## Selecting, copying and pasting
+
+In a file or the terminal:
+
+1. **Long-press a word** to select it (in a file, double-tap works too).
+2. **Drag the two handles** to change the selection. In a file, dragging past the edge scrolls.
+3. Tap a button in the small bar: **Copy**, **Cut**, **Paste**, **All** (the whole file) or **⋯** (Thumbcode's right-click menu). The terminal has Copy and Paste. Long-press an empty spot to only paste.
+
+- The keyboard stays as it was: open or closed.
+- In the terminal this also works in programs that use the mouse themselves, such as vim.
+- Ctrl on the key bar, then C, X or V does the same. You can also add `copy`, `cut` and `paste` keys to your [key rows](#key-tokens). In the terminal, Ctrl then C copies if text is selected; otherwise it stops the running program, as usual.
+- If the browser doesn't let Thumbcode read the clipboard, Paste opens a small box: long-press in it and choose your phone's own Paste. See [Paste opens a box](troubleshooting.md#paste-opens-a-box-instead-of-pasting).
+- Text boxes (Search, Chat…) use your phone's own selection.
+
 ## Quick-actions menu ☰
 
 Big buttons, grouped like this:
@@ -136,7 +161,7 @@ Big buttons, grouped like this:
 
 Most items close the menu. Those you tap repeatedly or toggle while watching the result keep it open: **Zoom In**, **Zoom Out**, **Reset Zoom** (a note shows the size, e.g. *Editor text 120%*), **Word Wrap**, **Key Bar** and **Editor Zoom**.
 
-If you hide the key bar, the ☰ in the status bar is still there, so you can bring it back. When the status bar itself is hidden (Zen Mode, or your settings), use the ☰ key on the key bar.
+If you hide the key bar, the ☰ in the status bar is still there, so you can bring it back. If you use Zen Mode or hide the status bar, add the `menu` key to your [key rows](#key-tokens) to keep the menu at hand.
 
 ## DevTools for forwarded websites
 
@@ -157,7 +182,7 @@ The editor, the lists (Explorer, Search…) and the terminal scroll at a speed y
 |---|---|---|
 | **Normal** | drag with one finger (1.5× the finger's movement) | scroll (1×) |
 | **Fast**, 5× normal | drag with **two fingers** | hold **Alt** |
-| **Precise**, ¼ of normal | **hold still** for a moment (0.4 s), then drag | hold **Ctrl+Alt** |
+| **Precise**, ¼ of normal | **hold still** for a moment (0.4 s), then drag (lifting without dragging [selects a word](#selecting-copying-and-pasting)) | hold **Ctrl+Alt** |
 
 - A flick keeps rolling after you lift the finger. Tap to stop it; that tap doesn't move the cursor or open anything.
 - Two fingers moving together scroll; moving apart or closer they [zoom](#zooming-the-editor).
@@ -229,5 +254,5 @@ kbd pad { } ( ) [ ] ; = < > / " ' _ - + * & | ! bksp enter
 
 - **Rotate to landscape** for a wide editor. The bar adapts.
 - **Pinch-zoom is disabled** so taps aren't misread. Use ☰ → Font +/− for the editor, or Settings → `window.zoomLevel` for the whole UI.
-- **Long-press** in the editor opens Thumbcode's context menu.
+- **Long-press** in the editor selects a word; **⋯** in the bar opens Thumbcode's context menu.
 - **Add to Home Screen** hides the browser bar and gives you more room.
