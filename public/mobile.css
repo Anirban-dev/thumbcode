@@ -95,34 +95,27 @@ html.tc-touch, html.tc-touch body {
 .pk-arrows .pk-key { min-width: 0; padding: 0; font-family: system-ui, sans-serif; }
 .pk-arrows.single { grid-template-columns: repeat(6, calc(var(--pk-h) * .95)); }
 
-/* ---------------- floating menu button (bar hidden) ---------------- */
+/* ---------------- ☰ in the status bar, floating ⌨ button ---------------- */
 
 #tc-fab {
-  position: fixed;
-  right: calc(12px + env(safe-area-inset-right));
-  bottom: calc(40px + env(safe-area-inset-bottom));
-  z-index: 2147483000;
-  width: 44px;
-  height: 44px;
-  border-radius: 50%;
+  flex: none;
+  width: 40px;
+  margin-right: env(safe-area-inset-right);
+  height: 100%;
   display: flex;
   align-items: center;
   justify-content: center;
-  background: var(--pk-accent);
-  color: var(--pk-accent-fg);
-  font-size: 20px;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, .35);
-  opacity: .85;
+  font-size: 14px;
+  cursor: pointer;
   user-select: none;
   -webkit-user-select: none;
 }
-#tc-fab.hidden { display: none; }
-#tc-fab { cursor: grab; touch-action: none; }
-/* PCs: a small item at the right end of the status bar (see placeFab) */
-#tc-fab.docked { width: 30px; border-radius: 0; background: none; box-shadow: none; font-size: 14px; opacity: 1; cursor: pointer; }
-#tc-fab.docked:hover { background: rgba(128, 128, 128, .25); }
-html.tc-docked .monaco-workbench .part.statusbar { padding-right: 30px; box-sizing: border-box; }
-#tc-fab.dragging { opacity: .7; transform: scale(1.12); cursor: grabbing; }
+/* Thumbcode's left items (branch, problems, …) never shrink, so on a narrow
+   screen they push the right ones and ☰ off the edge. Let both sides shrink:
+   items that don't fit wrap onto a second line, which is out of sight. */
+html.tc-touch .monaco-workbench .part.statusbar > .items-container { min-width: 0; overflow: hidden; }
+html.tc-touch .monaco-workbench .part.statusbar > .left-items { flex-wrap: wrap; }
+#tc-fab:hover { background: rgba(128, 128, 128, .25); }
 #tc-kbfab {
   position: fixed;
   right: calc(16px + env(safe-area-inset-right));
@@ -338,6 +331,8 @@ details summary { cursor: pointer; margin: 6px 0; }
 #pk-burger.open { color: var(--pk-accent-fg); background: var(--pk-accent); }
 html.pk-phone .monaco-workbench .part.titlebar > .titlebar-container { padding-left: 40px; box-sizing: border-box; }
 /* finger-sized title bar buttons (layout toggles: left / panel / right, accounts, settings) */
+/* buttons that are off the top bar (tidyTopBar) */
+html.pk-phone .monaco-workbench .tc-off { display: none !important; }
 html.pk-phone .monaco-workbench .part.titlebar .titlebar-right .action-item { margin: 0 1px; }
 html.pk-phone .monaco-workbench .part.titlebar .titlebar-right .action-label { padding: 6px !important; width: auto !important; height: auto !important; }
 

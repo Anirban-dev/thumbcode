@@ -73,7 +73,7 @@ The small round **⌨ button is always on screen** (bottom center by default):
   - *locked open* (blue, padlock): the keyboard stays up. Opening the Files drawer, tapping files, tabs or the status bar keeps you typing where you were, so the keyboard never drops. Tapping into another text box (Find, the Command Palette, a chat box) moves the typing there without closing it. Menus and dialogs still work as usual.
   - A single tap unlocks it and opens or closes the keyboard. The lock is remembered after a reload.
 
-While the keyboard is closed, the round **☰** button opens the quick-actions menu. **Drag it** anywhere, with a finger or a mouse; the spot is remembered on that device. On a PC with a touch screen it is a small item at the right end of the status bar instead, so it doesn't cover anything; drag it out to make it float, and drop it on the status bar to put it back. While the keyboard is open, that menu is the ☰ key on the bar.
+The **☰** at the right end of the status bar, at the bottom of the screen, opens the quick-actions menu. It is in the same place on phones and on PCs with a touch screen, whether the keyboard is open or not. The ☰ key on the bar opens the same menu.
 
 The bar never shows while the keyboard is closed.
 
@@ -132,11 +132,11 @@ Big buttons, grouped like this:
 - **Edit:** Save, Save All, Format, Comment, Rename, Quick Fix, Definition, References, Word Wrap
 - **View:** Sidebar, Terminal, New Terminal, Panel, Split, Close Editor, Zen Mode, Zoom In/Out, Reset Zoom, Fullscreen
 - **Tools:** Settings, Keyboard Shortcuts, Profiles, Theme, Run Task, Reload
-- **Thumbcode:** show/hide the key bar, Mobile Settings, Show Keyboard, Editor Zoom (on/off), Import…, Updates…
+- **Thumbcode:** show/hide the key bar, Mobile Settings, Scroll Speed, Show Keyboard, Editor Zoom (on/off), Import…, Updates…
 
 Most items close the menu. Those you tap repeatedly or toggle while watching the result keep it open: **Zoom In**, **Zoom Out**, **Reset Zoom** (a note shows the size, e.g. *Editor text 120%*), **Word Wrap**, **Key Bar** and **Editor Zoom**.
 
-If you hide the key bar, a round ☰ button stays in the corner so you can bring it back.
+If you hide the key bar, the ☰ in the status bar is still there, so you can bring it back. When the status bar itself is hidden (Zen Mode, or your settings), use the ☰ key on the key bar.
 
 ## DevTools for forwarded websites
 
@@ -148,6 +148,29 @@ Phone browsers have no DevTools. Websites you run and forward through Thumbcode 
 - The editor never gets any of it. A page shown inside a frame (a preview in the editor, for example) gets it too; a website's own inner frames don't get a second one.
 
 To add the button, Thumbcode puts one script tag in the website's HTML pages; nothing else changes. Those pages arrive in one piece, not streamed.
+
+## Scrolling
+
+The editor, the lists (Explorer, Search…) and the terminal scroll at a speed you choose, with a fast and a precise mode:
+
+| | Finger | Mouse wheel or touchpad |
+|---|---|---|
+| **Normal** | drag with one finger (1.5× the finger's movement) | scroll (1×) |
+| **Fast**, 5× normal | drag with **two fingers** | hold **Alt** |
+| **Precise**, ¼ of normal | **hold still** for a moment (0.4 s), then drag | hold **Ctrl+Alt** |
+
+- A flick keeps rolling after you lift the finger. Tap to stop it; that tap doesn't move the cursor or open anything.
+- Two fingers moving together scroll; moving apart or closer they [zoom](#zooming-the-editor).
+- Change every speed, and how far a flick rolls, in ☰ → **Scroll Speed** (part of Mobile Settings). On a PC without ☰, press **Ctrl+Alt+Shift+7**. The values are saved in this browser, so each device has its own.
+- Pages inside the editor (Markdown preview, agent panels) scroll at your browser's normal speed.
+
+## Top bar
+
+On phones the top of the screen shows only what you use most:
+- **Title bar:** ☰ (files drawer) and the three layout toggles.
+- **Beside the file's tab:** Preview (Markdown, HTML), Run or Debug, and "…". Diffs, notebooks and extensions' own pages keep all their buttons.
+
+The rest is off by default: Chat, Accounts, Manage (the gear), the folder and file name, and other file buttons, such as an extension's or Open Changes. To put one on the bar, or take one off, tick or untick it in ☰ → Mobile Settings → **Top bar buttons**. A file button is listed there once you have opened a file that has it. The choice is saved in this browser. PCs keep the normal top bar.
 
 ## Zooming the editor
 
@@ -175,6 +198,8 @@ These are saved per device, in the browser:
 - **Show key bar:** only while the keyboard is open (default), always (for desktops with a touch screen), or hidden
 - **Key rows:** one row per line, with keys separated by spaces (tokens below)
 - **Key height**, **arrow cluster**, **hold-to-repeat**, **vibration**, **edge swipes**
+- **Scrolling:** normal, fast and precise speed, and how far a flick rolls ([more](#scrolling))
+- **Top bar buttons** (phones): what the top bar shows ([more](#top-bar))
 - **Layout:** automatic by screen width (default), always phone, or always desktop
 - **Updates:** the Thumbcode editor version, Check now, **Update**, **Update Thumbcode** (the newest push to GitHub), going back to the installed version, and a switch to update automatically when Thumbcode starts (also in the menu as **Updates…**)
 - **Import:** bring settings and extensions over from code-server, VS Code, Cursor and others on the same machine (also in the menu as **Import…**)

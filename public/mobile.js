@@ -157,6 +157,14 @@
     zoomLevel: 0, // the editor's text zoom (steps of 10%), restored on load
     gestures: true,
     repeat: true,
+    scrollSpeed: 1.5, // touch: how far the page moves for each px of the finger
+    scrollGlide: 'normal', // how far a flick rolls on: off | short | normal | long
+    wheelSpeed: 1, // mouse wheel and touchpad
+    scrollFast: 5, // two fingers / Alt + wheel: times the normal speed
+    scrollPrecise: 0.25, // hold, then drag / Ctrl+Alt + wheel: times the normal speed
+    topShow: [], // phone top bar: buttons you put on it, …
+    topHide: [], // … took off it, …
+    topSeen: {}, // … and file buttons seen so far (name: on it by default?)
   };
   const STORE_KEY = 'thumbcode.config.v1';
   let cfg = load();
@@ -181,8 +189,6 @@
       if (saved.keyHeight === 40) delete saved.keyHeight;
       saved.v5 = true;
     }
-    // v6: on PCs ☰ moved into the status bar; forget where it floated before.
-    if (!saved.v6) { if (!touchOnly()) delete saved.fabPos; saved.v6 = true; }
     return Object.assign({}, DEFAULTS, saved);
   }
   function save() { localStorage.setItem(STORE_KEY, JSON.stringify(cfg)); }
@@ -946,14 +952,13 @@
     root.setProperty('--pk-accent-fg', v('--vscode-button-foreground', '#fff'));
     root.setProperty('--pk-border', v('--vscode-panel-border', v('--vscode-widget-border', 'rgba(128,128,128,.35)')));
     root.setProperty('--pk-sheet', v('--vscode-editorWidget-background', v('--vscode-editor-background', '#252526')));
-    placeFab(); // in the status bar it has that bar's text colour
   }
 
   /* ================================================================ */
   /* Key bar                                                           */
   /* ================================================================ */
 
-  let bar, fab, kbOpen = false;
+  let bar, kbOpen = false;
 
   function buildKey(tok) {
     const def = resolveToken(tok);
@@ -1035,8 +1040,15 @@
 
   let kbFab = null;
   function buildFab() {
-    fab = keepFocus(h('div', { id: 'tc-fab', class: 'tc-ui', role: 'button', title: 'Thumbcode menu (drag to move)',
-      onclick: () => openMenu() }, '☰'));
+    // ☰: the last item of Thumbcode's status bar, on phones and PCs with a touch
+    // screen alike (other PCs don't get it). The status bar appears after us.
+    if (IS_TOUCH) {
+      const fab = keepFocus(h('div', { id: 'tc-fab', class: 'tc-ui', role: 'button', title: 'Thumbcode menu', onclick: () => openMenu() }, '☰'));
+      // Thumbcode cancels touches on its status bar to make its own tap events,
+      // so a finger would never click ☰: keep them from reaching it.
+      for (const t of ['touchstart', 'touchend']) fab.addEventListener(t, (e) => e.stopPropagation(), { passive: true });
+      waitFor(() => document.querySelector('.monaco-workbench .part.statusbar'), 30000).then((status) => { if (status) status.append(fab); });
+    }
     // Small button that brings up the phone keyboard (and with it the key bar).
     kbFab = keepFocus(h('div', { id: 'tc-kbfab', class: 'tc-ui', role: 'button', title: 'Show keyboard',
       onclick: () => { buzz(); kbButtonTap(); setTimeout(update, 400); } }, '⌨'));
@@ -1044,19 +1056,7 @@
       // y = distance from the screen bottom, independent of the keyboard
       cfg.kbPos = { x: r.left / Math.max(1, w - kbFab.offsetWidth), y: Math.max(0, fullHeight() - r.bottom), v: 2 };
     });
-    // The ☰ button can be dragged too, with a finger or a mouse.
-    // On a PC, dropping it on the status bar docks it there again.
-    makeDraggable(fab, (r, w, e) => {
-      const bar = dockBar();
-      if (bar && e && e.clientY >= bar.getBoundingClientRect().top) { delete cfg.fabPos; return; }
-      cfg.fabPos = { x: r.left / Math.max(1, w - fab.offsetWidth), y: Math.max(0, fullHeight() - r.bottom) };
-    });
-    fab.style.touchAction = 'none';
-    document.body.append(kbFab, fab);
-    // The status bar appears after us, and can be hidden (Zen Mode, settings).
-    waitFor(() => document.querySelector('.monaco-workbench .part.statusbar'), 30000).then((bar) => {
-      if (bar) new ResizeObserver(() => update()).observe(bar);
-    });
+    document.body.append(kbFab);
   }
 
   // Drag the ⌨ button anywhere; its spot is remembered (per device).
@@ -1081,11 +1081,6 @@
       if (!st.moved) {
         st.moved = dragged = true;
         el.classList.add('dragging');
-        if (el.classList.contains('docked')) { // full size again, under the pointer
-          el.classList.remove('docked');
-          el.style.height = el.style.color = '';
-          st.left = st.x - el.offsetWidth / 2; st.top = st.y - el.offsetHeight / 2;
-        }
       }
       const w = document.documentElement.clientWidth;
       const left = Math.min(Math.max(4, st.left + dx), w - el.offsetWidth - 4);
@@ -1100,7 +1095,7 @@
       st = null;
       if (!moved) return;
       el.classList.remove('dragging'); // first: it enlarges the button
-      onDrop(el.getBoundingClientRect(), document.documentElement.clientWidth, e);
+      onDrop(el.getBoundingClientRect(), document.documentElement.clientWidth);
       save();
       update();
     };
@@ -1125,44 +1120,11 @@
     // Re-measured while the keyboard is down, but a keyboard-sized drop (the
     // keyboard closing and reopening for a moment) is ignored unless it lasts:
     // otherwise every flicker would remember a shorter screen and push the
-    // ⌨ and ☰ buttons further up.
+    // ⌨ button further up.
     const h = realInnerHeight();
     if (!fullH || (!kbOpen && (h >= fullH - 150 || (noFieldSince && Date.now() - noFieldSince > 1500)))) fullH = h;
     else if (h > fullH) fullH = h;
     return fullH;
-  }
-  // PCs (with a touch screen; others have no ☰ button): the status bar, where ☰
-  // sits as a small item at the right end, so it covers nothing (a round button
-  // in the corner hid the send/stop button of agent panels).
-  function dockBar() {
-    if (touchOnly()) return null;
-    const bar = document.querySelector('.monaco-workbench .part.statusbar');
-    return bar && bar.offsetHeight ? bar : null;
-  }
-
-  // ☰ button: where you dragged it (kept on screen), else the status bar on a
-  // PC, else the CSS default corner. Like the ⌨ button, it moves up when the
-  // keyboard would cover it.
-  function placeFab() {
-    if (!fab || fab.classList.contains('dragging')) return;
-    const dock = !cfg.fabPos && !fab.classList.contains('hidden') && dockBar();
-    fab.classList.toggle('docked', !!dock);
-    document.documentElement.classList.toggle('tc-docked', !!dock); // makes room in the status bar
-    if (dock) {
-      const r = dock.getBoundingClientRect();
-      Object.assign(fab.style, { left: r.right - 30 + 'px', top: r.top + 'px', height: r.height + 'px', right: 'auto', bottom: 'auto', color: getComputedStyle(dock).color });
-      return;
-    }
-    fab.style.height = fab.style.color = '';
-    if (!cfg.fabPos) { fab.style.left = fab.style.top = fab.style.right = fab.style.bottom = ''; return; }
-    const size = fab.offsetWidth || 44;
-    const w = document.documentElement.clientWidth;
-    const statusH = document.querySelector('.monaco-workbench .part.statusbar')?.offsetHeight || 0;
-    const lowestTop = realInnerHeight() - (kbBase || 0) - statusH - 8 - size;
-    const top = Math.min(fullHeight() - cfg.fabPos.y - size, lowestTop);
-    fab.style.top = Math.max(4, top) + 'px';
-    fab.style.left = Math.min(Math.max(4, cfg.fabPos.x * (w - size)), w - size - 4) + 'px';
-    fab.style.right = fab.style.bottom = 'auto';
   }
 
   function placeKbFab(show) {
@@ -1179,7 +1141,7 @@
     // default: centred horizontally; after a drag: where you left it
     const left = Math.min(Math.max(4, (pos ? pos.x : 0.5) * (w - size)), w - size - 4);
     // Never cover other buttons: move up until clear of them.
-    const obstacles = [fab, burger, document.getElementById('pk-banner'),
+    const obstacles = [burger, document.getElementById('pk-banner'),
       ...document.querySelectorAll('.monaco-workbench .notifications-toasts .notification-toast-container')]
       .filter((o) => o && o !== kbFab && o.getClientRects().length > 0 && !o.classList.contains('hidden'))
       .map((o) => o.getBoundingClientRect());
@@ -1221,7 +1183,6 @@
     kbOpen = keyboardOpen();
     const show = barWanted();
     bar.classList.toggle('hidden', !show);
-    fab.classList.toggle('hidden', show || !IS_TOUCH);
     // The ⌨ button is always there on touch devices: it shows the keyboard, or
     // hides it again while it's open (then it sits just above the key bar).
     kbFab.classList.toggle('hidden', !touchOnly());
@@ -1232,17 +1193,194 @@
     const gap = bottomGap();
     const shift = `translateY(${-gap}px)`;
     bar.style.transform = shift;
-    fab.style.transform = shift;
     const sheet = document.getElementById('tc-sheet');
     if (sheet) sheet.style.transform = shift;
     kbBase = gap + (show ? bar.offsetHeight : 0);
-    placeFab();
     placeKbFab(show);
     const next = show ? bar.offsetHeight : 0;
     if (next !== reserved) { reserved = next; relayout(); }
     layoutPhone();
     // iOS scrolls the page to reveal the caret; Thumbcode expects scrollTop 0.
     if (document.scrollingElement && document.scrollingElement.scrollTop) document.scrollingElement.scrollTop = 0;
+  }
+
+  /* ================================================================ */
+  /* Scroll speed: touch, mouse wheel, touchpad                        */
+  /* ================================================================ */
+
+  // Thumbcode scrolls its editor, lists and terminal itself: it turns touches
+  // into "gesturechange" events that move the page 1:1 with the finger, and a
+  // flick stops almost at once. Those events are scaled here on their way in,
+  // and the flick is replaced by a longer glide.
+  //   one finger            normal speed
+  //   two fingers           fast
+  //   hold still, then drag precise (no glide)
+  // Webviews (Markdown preview, agent panels) are pages of their own and
+  // scroll natively.
+  const HOLD_MS = 400, DRAG_PX = 8;
+  const GLIDE_MS = { off: 0, short: 150, normal: 325, long: 700 }; // time constant of the slowdown
+  let scrollTouch = null; // the touch in progress (or the last one)
+
+  function setupScroll() {
+    let holdTimer = 0, glide = 0;
+    const seen = new WeakSet(), ours = new WeakSet();
+    const stopGlide = () => { const was = !!glide; cancelAnimationFrame(glide); glide = 0; return was; };
+
+    const factor = (g) => cfg.scrollSpeed * (g.mode === 'fast' ? cfg.scrollFast : g.mode === 'precise' ? cfg.scrollPrecise : 1);
+    // Thumbcode cuts scroll positions to whole px: send whole px, carry the rest.
+    function whole(g, x, y) {
+      g.restX += x; g.restY += y;
+      const r = [Math.trunc(g.restX), Math.trunc(g.restY)];
+      g.restX -= r[0]; g.restY -= r[1];
+      return r;
+    }
+    function send(g, x, y) {
+      const [tx, ty] = whole(g, x, y);
+      if (!tx && !ty) return;
+      for (const [el, type] of g.targets) {
+        if (!el.isConnected) continue;
+        const e = Object.assign(new CustomEvent(type, { cancelable: true }), { initialTarget: el, tapCount: 0, translationX: tx, translationY: ty });
+        ours.add(e);
+        el.dispatchEvent(e);
+      }
+    }
+    // One finger's move, scaled. Thumbcode reports every finger on its own, so
+    // two fingers would count twice.
+    function scaled(g, dx, dy) {
+      const k = factor(g) / Math.max(1, g.fingers);
+      if (g.mode === 'fast' && Math.abs(g.dy) > 2 * Math.abs(g.dx)) dx = 0; // no sideways wobble
+      if (g.mode !== 'normal' && g.dragged && !g.told) {
+        g.told = true; buzz();
+        toast(g.mode === 'fast' ? `Fast scroll ${cfg.scrollFast}×` : `Precise scroll ${cfg.scrollPrecise}×`);
+      }
+      return [dx * k, dy * k];
+    }
+    const middle = (e) => {
+      const t = [...e.touches];
+      return { x: t.reduce((a, p) => a + p.clientX, 0) / t.length, y: t.reduce((a, p) => a + p.clientY, 0) / t.length, t: e.timeStamp };
+    };
+    // px/ms over the last 100 ms; none if the finger rested before lifting.
+    function velocity(g, now) {
+      const pts = g.pts.filter((q) => now - q.t < 100);
+      const a = pts[0], b = pts[pts.length - 1];
+      return a && b.t - a.t >= 8 ? { x: (b.x - a.x) / (b.t - a.t), y: (b.y - a.y) / (b.t - a.t), t: now } : null;
+    }
+
+    const onMove = (e) => {
+      const g = scrollTouch;
+      if (seen.has(e)) return;
+      seen.add(e);
+      if (!g || g.ended) return;
+      const m = middle(e);
+      g.pts.push(m);
+      if (g.pts.length > 30) g.pts.shift();
+      g.dx = m.x - g.from.x; g.dy = m.y - g.from.y;
+      if (!g.dragged && Math.hypot(g.dx, g.dy) >= DRAG_PX) { g.dragged = true; clearTimeout(holdTimer); }
+      for (const t of e.changedTouches) {
+        const last = g.last.get(t.identifier);
+        g.last.set(t.identifier, { x: t.clientX, y: t.clientY });
+        // Scrolled out of view, the touched line is removed from the page, and
+        // Thumbcode no longer hears about this touch: carry on for it, to the
+        // end (the line can come back, and Thumbcode would jump).
+        if (!t.target.isConnected) g.taken = true;
+        if (last && g.taken && !pinch && !g.zoomed) send(g, ...scaled(g, t.clientX - last.x, t.clientY - last.y));
+      }
+    };
+    const onEnd = (e) => {
+      const g = scrollTouch;
+      if (seen.has(e)) return;
+      seen.add(e);
+      if (!g || g.ended) return;
+      clearTimeout(holdTimer);
+      g.v = velocity(g, e.timeStamp) || g.v; // two fingers never lift at the same moment
+      g.pts = [];
+      g.fingers = e.touches.length;
+      // Thumbcode must hear that a removed element's touch is over.
+      if (!e.target.isConnected) document.dispatchEvent(new TouchEvent(e.type, { touches: [...e.touches], targetTouches: [...e.targetTouches], changedTouches: [...e.changedTouches], cancelable: true }));
+      if (e.touches.length) { g.from = middle(e); return; }
+      g.ended = true;
+      const tau = GLIDE_MS[cfg.scrollGlide] ?? GLIDE_MS.normal;
+      if (e.type === 'touchcancel' || !tau || !g.v || e.timeStamp - g.v.t > 150 || g.mode === 'precise' || !g.dragged || g.zoomed || !g.targets.size) return;
+      let vx = g.v.x * factor(g), vy = g.v.y * factor(g);
+      if (Math.abs(vy) > 2 * Math.abs(vx)) vx = 0; else if (Math.abs(vx) > 2 * Math.abs(vy)) vy = 0;
+      let then = performance.now();
+      const step = (now) => {
+        const dt = Math.max(0, Math.min(64, now - then)); then = now;
+        const f = Math.exp(-dt / tau);
+        send(g, vx * tau * (1 - f), vy * tau * (1 - f));
+        vx *= f; vy *= f;
+        glide = Math.hypot(vx, vy) > 0.03 ? requestAnimationFrame(step) : 0;
+      };
+      if (Math.hypot(g.v.x, g.v.y) > 0.1) glide = requestAnimationFrame(step);
+    };
+
+    window.addEventListener('touchstart', (e) => {
+      const caught = stopGlide();
+      clearTimeout(holdTimer);
+      if (inOwnUi(e.target) || e.target.closest?.('.monaco-sash')) { scrollTouch = null; return; }
+      const g = scrollTouch;
+      if (e.touches.length === 1 || !g || g.ended) {
+        scrollTouch = { mode: e.touches.length > 1 ? 'fast' : 'normal', caught, targets: new Map(), last: new Map(), pts: [], restX: 0, restY: 0, dx: 0, dy: 0 };
+        const mine = scrollTouch;
+        if (e.touches.length === 1 && cfg.scrollPrecise < 1) holdTimer = setTimeout(() => { if (!mine.dragged && mine.fingers === 1) mine.mode = 'precise'; }, HOLD_MS);
+      } else { g.mode = 'fast'; g.told = false; g.pts = []; }
+      scrollTouch.fingers = e.touches.length;
+      scrollTouch.from = middle(e);
+      for (const t of e.changedTouches) scrollTouch.last.set(t.identifier, { x: t.clientX, y: t.clientY });
+      // On the element too: see onMove about removed lines.
+      const el = e.target, opts = { passive: true };
+      el.addEventListener('touchmove', onMove, opts);
+      const done = (ev) => {
+        onEnd(ev);
+        if ([...ev.touches].some((t) => t.target === el)) return;
+        el.removeEventListener('touchmove', onMove, opts);
+        el.removeEventListener('touchend', done); el.removeEventListener('touchcancel', done);
+      };
+      el.addEventListener('touchend', done); el.addEventListener('touchcancel', done);
+    }, { capture: true, passive: true });
+    window.addEventListener('touchmove', onMove, { capture: true, passive: true });
+    window.addEventListener('touchend', onEnd, true);
+    window.addEventListener('touchcancel', onEnd, true);
+    window.addEventListener('keydown', stopGlide, true); // typing brings the cursor into view
+
+    const scale = new WeakSet();
+    const swallow = (e) => { e.stopImmediatePropagation(); e.preventDefault(); };
+    for (const lib of ['-monaco-', '-xterm-']) { // the terminal has its own copy
+      window.addEventListener(lib + 'gesturestart', (e) => {
+        if (scrollTouch && !scrollTouch.ended) scrollTouch.targets.set(e.target, lib + 'gesturechange');
+      }, true);
+      window.addEventListener(lib + 'gesturechange', (e) => {
+        const g = scrollTouch;
+        if (ours.has(e) || !g) return;
+        if (e.pageX === undefined || g.zoomed || g.taken) return swallow(e); // no pageX: its own flick, which ours replaces
+        if (scale.has(e)) return; // the same event goes to every target around the finger
+        scale.add(e);
+        [e.translationX, e.translationY] = whole(g, ...scaled(g, e.translationX, e.translationY));
+      }, true);
+      // A short precise or fast drag, or a touch that stops a glide, isn't a tap.
+      for (const type of ['gesturetap', 'gesturecontextmenu']) {
+        window.addEventListener(lib + type, (e) => {
+          const g = scrollTouch;
+          if (g && (g.caught || g.zoomed || g.taken || (g.dragged && g.mode !== 'normal'))) swallow(e);
+        }, true);
+      }
+    }
+
+    // Mouse wheel and touchpad. Alt + wheel is Thumbcode's own fast scrolling
+    // (5×, or your fastScrollSensitivity settings), so only the difference is
+    // added. Ctrl + wheel is the zoom and stays as it is.
+    window.addEventListener('wheel', (e) => {
+      stopGlide();
+      const precise = e.ctrlKey && e.altKey;
+      if ((e.ctrlKey && !precise) || !e.target.closest || !e.target.closest('.monaco-workbench :is(.monaco-scrollable-element, .xterm)')) return;
+      const k = cfg.wheelSpeed * (precise ? cfg.scrollPrecise : e.altKey ? cfg.scrollFast / DEFAULTS.scrollFast : 1);
+      const set = (key, value) => Object.defineProperty(e, key, { value, configurable: true });
+      if (k !== 1) for (const key of ['deltaX', 'deltaY', 'wheelDeltaX', 'wheelDeltaY', 'wheelDelta']) if (typeof e[key] === 'number') set(key, e[key] * k);
+      if (precise) {
+        e.preventDefault(); // the browser would zoom the page
+        set('defaultPrevented', false); set('ctrlKey', false); set('altKey', false);
+      }
+    }, { capture: true, passive: false });
   }
 
   /* ================================================================ */
@@ -1317,6 +1455,7 @@
     attempt();
   }
 
+  let pinch = null;
   function setupEditorZoom() {
     // Touch pinch. Its moves are stopped before Thumbcode sees them (it would
     // scroll with two fingers), and the browser's page zoom is blocked.
@@ -1324,9 +1463,9 @@
     // the fingers started on; touch events keep going to that element and
     // then no longer reach the document. So they are also caught on the
     // element itself, and each event is handled once.
-    let pinch = null;
     const seen = new WeakSet();
     const dist = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+    const mid = (t) => [(t[0].clientX + t[1].clientX) / 2, (t[0].clientY + t[1].clientY) / 2];
     // A pinch belongs to its two fingers. If their touchend never arrived
     // (it can get lost with the removed element), touches from other fingers
     // end it instead of zooming with it.
@@ -1335,8 +1474,18 @@
       if (!pinch || seen.has(e)) return;
       seen.add(e);
       if (!ours(e)) { onEnd({ touches: [], type: 'stale' }); return; }
+      // Two fingers moving together scroll (fast, see setupScroll); moving
+      // apart or closer they zoom. Decided once per pinch.
+      if (!pinch.zoom && e.touches.length === 2) {
+        const m = mid(e.touches), shift = Math.hypot(m[0] - pinch.m0[0], m[1] - pinch.m0[1]), spread = Math.abs(dist(e.touches) - pinch.d0);
+        if (Math.max(shift, spread) >= 12) {
+          if (shift > spread) { onEnd({ touches: [], type: 'scroll' }); return; }
+          pinch.zoom = true;
+          if (scrollTouch) scrollTouch.zoomed = true;
+        }
+      }
       e.preventDefault(); e.stopPropagation();
-      if (e.touches.length < 2) return;
+      if (e.touches.length < 2 || !pinch.zoom) return;
       const want = Math.round(Math.log(dist(e.touches) / pinch.d0) / STEP);
       if (want !== pinch.done) { zoomSteps(want - pinch.done); pinch.done = want; }
     };
@@ -1359,7 +1508,7 @@
       const ed = editorAt(e.target, [...e.touches]);
       if (!ed) return;
       if (pinch) onEnd({ touches: [], type: 'reset' });
-      pinch = { d0: Math.max(10, dist(e.touches)), done: 0, ed, el: e.target, px: editorFontPx(editorLines(ed)), ids: [...e.touches].map((t) => t.identifier) };
+      pinch = { d0: Math.max(10, dist(e.touches)), m0: mid(e.touches), done: 0, ed, el: e.target, px: editorFontPx(editorLines(ed)), ids: [...e.touches].map((t) => t.identifier) };
       e.target.addEventListener('touchmove', onMove, { passive: false });
       e.target.addEventListener('touchend', onEnd);
       e.target.addEventListener('touchcancel', onEnd);
@@ -1389,6 +1538,63 @@
     toast(cfg.editorZoom ? 'Editor zoom on: pinch or Ctrl + scroll on the editor' : 'Editor zoom off');
   }
 
+  /* ================================================================ */
+  /* Phone top bar: only the buttons you need                          */
+  /* ================================================================ */
+
+  // The title bar keeps ☰ and the three layout toggles; a file's tab bar keeps
+  // preview, run and "…". The others are off until you tick them in Mobile
+  // Settings → Top bar buttons.
+  const TITLE_ITEMS = [
+    ['Folder and file name', '.window-title'],
+    ['Thumbcode icon', '.window-appicon'],
+    ['Chat', '.titlebar-right .action-item:has(.codicon-chat-sparkle)'],
+    ['Accounts', '.titlebar-right .action-item:has(.codicon-accounts-view-bar-icon)'],
+    ['Manage', '.titlebar-right .action-item:has(.codicon-settings-view-bar-icon)'],
+  ]; // name, element
+  const KEEP_LABEL = /\b(preview|show source|run|debug|accept|reject|resolve|conflict)\b/i;
+  const KEEP_ICON = /codicon-(play|run|debug|toolbar-more)/;
+  const topShown = (name, byDefault) => (byDefault ? !cfg.topHide.includes(name) : cfg.topShow.includes(name));
+
+  // The buttons beside a file's tab: [name, element, on the bar by default].
+  // Only for plain files and the Markdown preview. A diff, a notebook or an
+  // extension's own page has buttons you need there (accept, reject, …).
+  function fileButtons(group) {
+    const items = [...group.querySelectorAll('.title .editor-actions .action-item')].map((el) => {
+      const label = el.querySelector('.action-label');
+      // "Open Changes (Ctrl+K)\n[Alt] …" -> "Open Changes"
+      const name = ((label && label.getAttribute('aria-label')) || '').split('\n')[0].replace(/\s*\([^()]*\)$/, '').trim();
+      return [name, el, !!label && (KEEP_LABEL.test(name) || KEEP_ICON.test(label.className))];
+    }).filter(([name, el]) => name && !el.querySelector('.codicon-split-horizontal, .codicon-split-vertical'));
+    const plain = (group.querySelector('.editor-instance .monaco-editor') && !group.querySelector('.editor-instance :is(.monaco-diff-editor, .notebook-editor)')) ||
+      items.some(([name]) => name.startsWith('Show Source'));
+    return plain ? items : [];
+  }
+  function tidyTopBar() {
+    if (!isPhone()) return;
+    for (const [name, sel] of TITLE_ITEMS) document.querySelector('.monaco-workbench .part.titlebar ' + sel)?.classList.toggle('tc-off', !topShown(name, false));
+    let fresh = false;
+    for (const group of document.querySelectorAll('.part.editor .editor-group-container')) {
+      const mine = new Set();
+      for (const [name, el, byDefault] of fileButtons(group)) {
+        if (!(name in cfg.topSeen)) { cfg.topSeen = { ...cfg.topSeen, [name]: byDefault }; fresh = true; }
+        if (!topShown(name, byDefault)) mine.add(el);
+      }
+      for (const el of group.querySelectorAll('.title .editor-actions .action-item')) el.classList.toggle('tc-off', mine.has(el));
+    }
+    if (fresh) save();
+  }
+  function setupTopBar() {
+    waitFor(() => document.querySelector('.monaco-workbench .part.editor') && document.querySelector('.monaco-workbench .part.titlebar .titlebar-right .action-item'), 30000).then(() => {
+      // Runs before the next paint, so hidden buttons don't flash. Changes
+      // inside the editor itself (typing, scrolling) are skipped.
+      const watch = new MutationObserver((ms) => { if (ms.some((m) => !m.target.closest?.('.editor-container'))) tidyTopBar(); });
+      for (const part of document.querySelectorAll('.monaco-workbench :is(.part.editor, .part.titlebar)')) watch.observe(part, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-label'] });
+      // A file that opens changes only the inside of its editor.
+      new MutationObserver(tidyTopBar).observe(document.head, { childList: true, characterData: true, subtree: true });
+      tidyTopBar();
+    });
+  }
   /* ================================================================ */
   /* Quick actions sheet                                               */
   /* ================================================================ */
@@ -1449,6 +1655,7 @@
     ['Thumbcode', [
       ['Key Bar', '⌨', () => { cfg.barMode = cfg.barMode === 'off' ? (IS_TOUCH ? 'keyboard' : 'always') : 'off'; save(); update(); toast(cfg.barMode === 'off' ? 'Key bar off' : 'Key bar on'); }, STAY],
       ['Mobile Settings', '⚙', () => openSettings()],
+      ['Scroll Speed', '⇅', () => openSettings('scroll')],
       ['Show Keyboard', '⌨', toggleKeyboard],
       ['Editor Zoom', '⇲', toggleEditorZoom, STAY],
       ['Import…', '⇩', () => openImport()],
@@ -1510,6 +1717,24 @@
     const [gesL, gesB] = check('gestures', 'Edge swipes (left: sidebar, right: terminal)');
     const [repL, repB] = check('repeat', 'Hold a key to repeat it');
     const [zoomL, zoomB] = check('editorZoom', 'Zoom the editor: pinch, or Ctrl + scroll (back to normal: ☰ → Reset Zoom or Ctrl+Alt+Shift+0)');
+    // A slider with its value beside the label.
+    const slider = (key, label, min, max, step) => {
+      const val = h('b', {}, cfg[key] + '×');
+      const input = h('input', { type: 'range', min, max, step, value: cfg[key], class: 'pk-range', oninput: () => { val.textContent = Number(input.value) + '×'; } });
+      return [h('label', { class: 'pk-field' }, h('span', {}, label + ': ', val), input), input];
+    };
+    const ways = (touch, wheel) => [IS_TOUCH && touch, !touchOnly() && wheel].filter(Boolean).join(', or ');
+    const [spL, spB] = slider('scrollSpeed', 'Finger: normal speed (1× follows the finger)', 0.5, 5, 0.25);
+    const [whL, whB] = slider('wheelSpeed', 'Mouse wheel and touchpad: normal speed', 0.25, 5, 0.25);
+    const [faL, faB] = slider('scrollFast', `Fast (${ways('drag with two fingers', 'Alt + wheel')})`, 1, 15, 1);
+    const [prL, prB] = slider('scrollPrecise', `Precise (${ways('hold still a moment, then drag', 'Ctrl+Alt + wheel')})`, 0.05, 1, 0.05);
+    const glideSel = h('select', { class: 'pk-input' },
+      [['off', 'Stops when you lift the finger'], ['short', 'Short'], ['normal', 'Normal'], ['long', 'Long']]
+        .map(([v, t]) => h('option', { value: v, selected: cfg.scrollGlide === v }, t)));
+    const scrollHead = h('div', { class: 'pk-section' }, 'Scrolling');
+    // [name, checkbox, on the bar by default]
+    const topBoxes = !isPhone() ? [] : [...TITLE_ITEMS.map(([name]) => [name, false]), ...Object.entries(cfg.topSeen)]
+      .map(([name, byDefault]) => [name, h('input', { type: 'checkbox', checked: topShown(name, byDefault) }), byDefault]);
     const layoutSel = h('select', { class: 'pk-input' },
       [['auto', 'Automatic: phone layout on narrow screens'], ['phone', 'Always phone layout'], ['desktop', 'Always desktop layout']]
         .map(([v, t]) => h('option', { value: v, selected: layoutPref() === v }, t)));
@@ -1528,6 +1753,14 @@
             h('p', { class: 'pk-help' }, 'Any single character (like { or $) types that character. Ctrl/Alt/Shift: tap once = next key, tap twice = lock, three times = off. Example: tap Ctrl then press "c" on your keyboard.')),
           h('label', { class: 'pk-field' }, 'Key height', size),
           arrowsL, repL, hapL, gesL, zoomL,
+          scrollHead,
+          IS_TOUCH ? [spL, h('label', { class: 'pk-field' }, 'After a flick, keep rolling', glideSel)] : [],
+          touchOnly() ? [] : whL,
+          faL, prL,
+          h('p', { class: 'pk-help' }, 'Fast and precise are multiples of the normal speed. Works in the editor, lists and terminal; saved in this browser only.'),
+          topBoxes.length ? [h('div', { class: 'pk-section' }, 'Top bar buttons'),
+            ...topBoxes.map(([name, box]) => h('label', { class: 'pk-check' }, box, ' ', name)),
+            h('p', { class: 'pk-help' }, 'Tick a button to put it on the top bar. A file button is listed here once you have opened a file that has it.')] : [],
           h('div', { class: 'pk-section' }, 'Layout'),
           h('label', { class: 'pk-field' }, 'Thumbcode layout', layoutSel),
           h('p', { class: 'pk-help' }, 'The phone layout uses touch-friendly Thumbcode defaults on this device only (activity bar on top, no minimap, word wrap, bigger scrollbars, …). Anything in your settings.json still wins, and other devices keep the normal desktop layout. The ☰ button at the top left opens Explorer, Search, Git, Extensions and the other views as a full-screen drawer.'),
@@ -1539,7 +1772,7 @@
           h('div', { class: 'pk-section' }, 'About & uninstall'),
           aboutBox),
         h('div', { class: 'pk-modal-foot' },
-          h('button', { class: 'pk-btn pk-ghost', onclick: () => { cfg = Object.assign({}, DEFAULTS, { v3: true, v4: true, v5: true, v6: true }); save(); buildBar(); panel.remove(); toast('Reset to defaults'); } }, 'Reset'),
+          h('button', { class: 'pk-btn pk-ghost', onclick: () => { cfg = Object.assign({}, DEFAULTS, { v3: true, v4: true, v5: true }); save(); buildBar(); tidyTopBar(); panel.remove(); toast('Reset to defaults'); } }, 'Reset'),
           h('button', {
             class: 'pk-btn', onclick: () => {
               cfg.barMode = mode.value;
@@ -1548,7 +1781,13 @@
               cfg.keyHeight = Number(size.value);
               cfg.arrows = arrowsB.checked; cfg.haptics = hapB.checked;
               cfg.gestures = gesB.checked; cfg.repeat = repB.checked; cfg.editorZoom = zoomB.checked;
-              save(); buildBar(); panel.remove(); toast('Saved');
+              cfg.scrollSpeed = Number(spB.value); cfg.wheelSpeed = Number(whB.value); cfg.scrollGlide = glideSel.value;
+              cfg.scrollFast = Number(faB.value); cfg.scrollPrecise = Number(prB.value);
+              if (topBoxes.length) {
+                cfg.topShow = topBoxes.filter(([, box, on]) => !on && box.checked).map(([name]) => name);
+                cfg.topHide = topBoxes.filter(([, box, on]) => on && !box.checked).map(([name]) => name);
+              }
+              save(); buildBar(); tidyTopBar(); panel.remove(); toast('Saved');
               if (layoutSel.value !== layoutPref()) {
                 localStorage.setItem(LAYOUT_KEY, layoutSel.value);
                 if (wantPhone() !== PHONE_AT_LOAD) setTimeout(() => location.reload(), 400);
@@ -1559,6 +1798,7 @@
     loadAbout(aboutBox);
     loadUpdates(updateBox);
     if (focus === 'uninstall') setTimeout(() => aboutBox.scrollIntoView({ block: 'center' }), 50);
+    if (focus === 'scroll') setTimeout(() => scrollHead.scrollIntoView({ block: 'start' }), 50);
     if (focus === 'updates') setTimeout(() => updateBox.scrollIntoView({ block: 'center' }), 50);
   }
 
@@ -2079,6 +2319,7 @@
     PHONE_MQ.addEventListener('change', () => {
       document.documentElement.classList.toggle('pk-phone', wantPhone());
       layoutPhone();
+      tidyTopBar();
       if (wantPhone() !== PHONE_AT_LOAD) {
         reloadBanner(wantPhone() ? 'Narrow screen: reload for the phone layout' : 'Wide screen: reload for the desktop layout');
       } else document.getElementById('pk-banner')?.remove();
@@ -2353,6 +2594,7 @@
     buildFab();
     buildBar();
     setupPhone();
+    setupTopBar();
     setInterval(checkLogin, 120000);
     document.addEventListener('visibilitychange', () => setTimeout(checkLogin, 500));
     // Thumbcode reports a failed webview load in a notification: check right away.
@@ -2363,6 +2605,7 @@
     setupGestures();
     setupNotificationSwipe();
     setupKbLock();
+    setupScroll(); // before the zoom: it takes Ctrl+Alt + wheel
     setupEditorZoom();
     restoreZoom();
     setupWebviewWorker();
@@ -2388,6 +2631,8 @@
     document.addEventListener('focusout', () => setTimeout(update, 350));
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape' && document.getElementById('tc-sheet-wrap')) { closeSheet(); }
+      // PCs without a touch screen have no ☰
+      if (e.code === 'Digit7' && e.ctrlKey && e.altKey && e.shiftKey) { e.preventDefault(); openSettings('scroll'); }
     });
   }
 

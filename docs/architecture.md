@@ -188,6 +188,19 @@ A release is the tag `vX.Y.Z` (see [development](development.md#ci-and-releases)
 - **Bundles**, from `scripts/build-dist.sh`: `thumbcode-linux-{x64,arm64,armhf}.tar.gz`, each one `thumbcode/` folder with the app files (the `FILES` list in `install.sh`) and a patched `vendor/openvscode-server` of the version in `THUMBCODE_EDITOR_VERSION`, with the built-in extension in place. `install.sh` downloads `releases/latest/download/…` and installs it as is; if the bundle's editor is older than the one already installed, the newer one is kept.
 - **Images**, from the multi-stage `Dockerfile`: `base` (Debian slim + Thumbcode + app) → `full` (dev toolbox, sudo) and `slim` (default). Both for amd64 and arm64 on GHCR. At start, `scripts/docker-entrypoint.sh` applies `PUID`/`PGID` (or the owner of `/workspace`), fixes ownership of home and data, then drops to `node` with `setpriv`. `THUMBCODE_UPDATE_VIA` makes the UI show the pull command instead of Update buttons.
 
+## Scroll speed
+
+`setupScroll()` in `mobile.js`. The editor doesn't scroll natively: it turns touches into `-monaco-gesturechange` events (`-xterm-gesturechange` in the terminal) that move the page 1:1, and its own flick stops after a fraction of a second.
+- **Scaling.** A capture listener on `window` changes the `translationX/Y` of those events before the editor reads them. Only whole pixels are sent and the rest is carried over, because the editor cuts scroll positions to whole pixels.
+- **Glide.** The editor's own flick events (no `pageX`) are swallowed and replaced by an exponential slowdown.
+- **Removed lines.** Faster than the finger, the touched line soon leaves the screen and is removed from the page. Its touch events then no longer reach the document. So `touchmove` is also listened to on the element itself, and once it has been removed Thumbcode sends the scroll events for the rest of that touch.
+- **Two fingers.** `setupEditorZoom()` decides once per pinch whether the fingers scroll or zoom.
+- **Wheel.** The deltas of the `wheel` event are overridden on the event object. Alt + wheel stays the editor's own fast scrolling; only the difference to 5× is added.
+
+## Phone top bar
+
+`tidyTopBar()` in `mobile.js` puts the class `tc-off` on the buttons that aren't wanted. `fileButtons()` decides what counts as a file's button and `KEEP_LABEL` / `KEEP_ICON` which ones stay by default. `cfg.topShow` / `cfg.topHide` hold what you changed in Mobile Settings.
+
 ## Editor zoom
 
 `setupEditorZoom()` in `mobile.js`. It is on unless `cfg.editorZoom` is false (Mobile Settings, or ☰ → Editor Zoom).
