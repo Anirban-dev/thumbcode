@@ -50,19 +50,23 @@ if [ "$ARCH" = armhf ] || [[ "$want" == 1.* ]]; then
   [[ "$want" == 1.* ]] || want=1.109.5
   NAME=openvscode-server REPO=gitpod-io/openvscode-server PREFIX=openvscode-server-v CPU="$ARCH"
 fi
-api="https://api.github.com/repos/$REPO/releases/latest"
-[ -z "$want" ] || api="https://api.github.com/repos/$REPO/releases/tags/$PREFIX$want"
 
 current="$(cat "$DEST/.thumbcode-version" 2>/dev/null || true)"
-if ! rel="$(fetch -H 'accept: application/vnd.github+json' "$api" 2>/dev/null)"; then
+if [ -n "$want" ]; then
+  # A known version needs no lookup: GitHub's API allows only 60 requests an
+  # hour per address, which shared ones (CI, offices, clouds) use up.
+  version="v$want"
+  url="https://github.com/$REPO/releases/download/$PREFIX$want/$NAME-$([ "$NAME" = code-server ] || echo v)$want-linux-$CPU.tar.gz"
+elif ! rel="$(fetch -H 'accept: application/vnd.github+json' "https://api.github.com/repos/$REPO/releases/latest" 2>/dev/null)"; then
   if [ -n "$current" ] && [ -x "$DEST/node" ]; then
     echo "Could not check for updates; keeping the editor at $current"; exit 0
   fi
-  echo "Could not reach GitHub to download the editor ($NAME $want)" >&2; exit 1
+  echo "Could not reach GitHub to download the editor ($NAME)" >&2; exit 1
+else
+  tag="$(printf '%s' "$rel" | grep -o '"tag_name": *"[^"]*"' | head -1 | sed 's/.*"\([^"]*\)"$/\1/')"
+  url="$(printf '%s' "$rel" | grep -o '"browser_download_url": *"[^"]*-linux-'"$CPU"'\.tar\.gz"' | head -1 | sed 's/.*"\(https[^"]*\)"$/\1/')"
+  version="v${tag##*v}"
 fi
-tag="$(printf '%s' "$rel" | grep -o '"tag_name": *"[^"]*"' | head -1 | sed 's/.*"\([^"]*\)"$/\1/')"
-url="$(printf '%s' "$rel" | grep -o '"browser_download_url": *"[^"]*-linux-'"$CPU"'\.tar\.gz"' | head -1 | sed 's/.*"\(https[^"]*\)"$/\1/')"
-version="v${tag##*v}"
 [ -n "$url" ] && [ "$version" != v ] || { echo "No $NAME build found for linux-$ARCH" >&2; exit 1; }
 
 if [ "$current" = "$version" ] && [ "$FORCE" = 0 ] && [ -x "$DEST/node" ]; then
@@ -73,9 +77,10 @@ echo "Downloading the editor: $NAME $version (linux-$ARCH)…"
 STAGE="$DEST.staging"
 rm -rf "$STAGE" "$STAGE.full"; mkdir -p "$STAGE"
 trap 'rm -rf "$STAGE" "$STAGE.full"' EXIT
+no_download() { echo "Could not download $url" >&2; exit 1; }
 if [ "$NAME" = code-server ]; then
   mkdir -p "$STAGE.full"
-  fetch "$url" | tar -xz -C "$STAGE.full" --strip-components=1
+  fetch "$url" | tar -xz -C "$STAGE.full" --strip-components=1 || no_download
   rmdir "$STAGE"; mv "$STAGE.full/lib/vscode" "$STAGE"
   mv "$STAGE.full/lib/node" "$STAGE/node"
   mv "$STAGE.full/LICENSE" "$STAGE.full/ThirdPartyNotices.txt" "$STAGE/"
@@ -85,7 +90,7 @@ if [ "$NAME" = code-server ]; then
   sed -i 's#\$ROOT/lib/node#$VSROOT/node#' "$STAGE/bin/remote-cli/code-server"
   for c in code openvscode-server; do ln -sf code-server "$STAGE/bin/remote-cli/$c"; done
 else
-  fetch "$url" | tar -xz -C "$STAGE" --strip-components=1
+  fetch "$url" | tar -xz -C "$STAGE" --strip-components=1 || no_download
 fi
 [ -x "$STAGE/node" ] && [ -x "$STAGE/bin/openvscode-server" ] && [ -f "$STAGE/out/server-main.js" ] || { echo "$NAME $version has an unexpected layout; nothing was changed" >&2; exit 1; }
 if [ "$NODE_ONLY" = 1 ]; then

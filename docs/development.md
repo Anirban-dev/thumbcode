@@ -144,7 +144,7 @@ with `THUMBCODE_PROXY_DOMAIN='{{port}}-mobile.test'` and a small server on 3199.
 | Add an editor to the importer | `candidates()` in `scripts/import-data.js` |
 | Add an API endpoint | `handleApi()` in `server.js` |
 | Add a Command Palette command | `thumbcode-extension/package.json` (`contributes.commands`) and `extension.js`; do server work through an API endpoint |
-| Update the editor | `npm run update-editor`. If the log says `webview patch incomplete`, update `scripts/patch-webview.js` and bump `/__webview-N`. If it says `ports patch skipped`, update `scripts/patch-ports.js` and bump `WORKBENCH_PATCH`. Ship it: bump `THUMBCODE_EDITOR_VERSION`. |
+| Update the editor | `npm run update-editor`. If the log says `webview patch incomplete`, update `scripts/patch-webview.js` and bump `/__webview-N`. Then open every extension panel in both drawers in the phone layout (Claude Code is a good one; a Markdown preview isn't enough): they depend on how the editor places its webviews. If it says `ports patch skipped`, update `scripts/patch-ports.js` and bump `WORKBENCH_PATCH`. Ship it: bump `THUMBCODE_EDITOR_VERSION`. |
 | Add a file that installed copies need | `FILES=` in `install.sh` (the release bundle uses the same list) |
 | Add a tool to the full Docker image | the `full` stage in `Dockerfile` |
 | Cut a release | `scripts/release.sh X.Y.Z --push` ([below](#ci-and-releases)) |

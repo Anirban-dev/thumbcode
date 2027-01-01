@@ -2611,9 +2611,12 @@
    * (z-index 40), which put them above that layer too: the panel looked empty.
    * So a webview layer that sits exactly over a slot inside an open drawer is
    * raised just above the drawer. Editor webviews (Markdown preview…) stay
-   * below, so an open drawer still covers them. */
+   * below, so an open drawer still covers them.
+   * Newer editors wrap each layer in one more element that clips it; that
+   * wrapper is then what has to be raised (and placed: see mobile.css). */
+  const webviewTop = (f) => { let e = f; while (e.parentElement && !e.parentElement.classList.contains('monaco-workbench')) e = e.parentElement; return e; };
   function raiseDrawerWebviews() {
-    const layers = [...document.querySelectorAll('.monaco-workbench > div > iframe.webview')].map((f) => f.parentElement);
+    const layers = [...document.querySelectorAll('.monaco-workbench iframe.webview')].map((f) => f.parentElement);
     if (!layers.length) return;
     const drawers = isPhone() ? [...document.querySelectorAll('.monaco-workbench .part.sidebar, .monaco-workbench .part.auxiliarybar')].filter((d) => d.offsetWidth > 0) : [];
     for (const layer of layers) {
@@ -2624,7 +2627,8 @@
         inDrawer = drawers.some((d) => [...d.querySelectorAll('.pane-body, .webview-view, .content, .composite')].some(same));
       }
       const z = inDrawer ? '41' : '';
-      if (layer.style.zIndex !== z) layer.style.zIndex = z;
+      const top = webviewTop(layer);
+      if (top.style.zIndex !== z) top.style.zIndex = z;
     }
   }
 
@@ -2789,7 +2793,7 @@
       const watchLayers = new MutationObserver(() => raiseDrawerWebviews());
       const watched = new WeakSet();
       setInterval(() => {
-        for (const f of document.querySelectorAll('.monaco-workbench > div > iframe.webview')) {
+        for (const f of document.querySelectorAll('.monaco-workbench iframe.webview')) {
           const l = f.parentElement;
           if (!watched.has(l)) { watched.add(l); watchLayers.observe(l, { attributes: true, attributeFilter: ['style'] }); }
         }
