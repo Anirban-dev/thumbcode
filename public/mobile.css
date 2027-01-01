@@ -353,6 +353,14 @@ details summary { cursor: pointer; margin: 6px 0; }
 #pk-burger.hidden { display: none; }
 #pk-burger.open { color: var(--pk-accent-fg); background: var(--pk-accent); }
 html.pk-phone .monaco-workbench .part.titlebar > .titlebar-container { padding-left: 40px; box-sizing: border-box; }
+/* VS Code's own ≡ (File, Edit, …): newer editors put it in the title bar, next
+   to our ☰. It's opened from the quick-actions sheet (Menu Bar, openAppMenu), so
+   it only needs a place for its menu to open from, not to be seen or tapped.
+   (The menu is drawn inside the button, so the button itself can't be hidden.) */
+html.pk-phone .monaco-workbench .part.titlebar .menubar { position: absolute !important; left: 0; top: 0; }
+html.pk-phone .monaco-workbench .part.titlebar .menubar .menubar-menu-button { pointer-events: none; background: none !important; outline: 0 !important; }
+html.pk-phone .monaco-workbench .part.titlebar .menubar .menubar-menu-title { opacity: 0; }
+html.pk-phone .monaco-workbench .part.titlebar .menubar .menubar-menu-items-holder { pointer-events: auto; }
 /* finger-sized title bar buttons (layout toggles: left / panel / right, accounts, settings) */
 /* buttons that are off the top bar (tidyTopBar) */
 html.pk-phone .monaco-workbench .tc-off { display: none !important; }

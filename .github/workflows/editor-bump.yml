@@ -1,4 +1,4 @@
-# Weekly: is there a newer openvscode-server (the bundled editor) than THUMBCODE_EDITOR_VERSION?
+# Weekly: is there a newer code-server release (the bundled editor) than THUMBCODE_EDITOR_VERSION?
 # If so, build a bundle with it, run the smoke test, and open a pull request
 # that bumps THUMBCODE_EDITOR_VERSION. Merge it, then cut a release (scripts/release.sh).
 #
@@ -24,12 +24,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Newest openvscode-server
+      - name: Newest code-server
         id: v
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          latest="$(gh api repos/gitpod-io/openvscode-server/releases/latest --jq .tag_name | sed 's/^openvscode-server-//')"
+          latest="$(gh api repos/coder/code-server/releases/latest --jq .tag_name)"
           current="$(cat THUMBCODE_EDITOR_VERSION)"
           echo "current $current, latest $latest"
           echo "latest=$latest" >> "$GITHUB_OUTPUT"
@@ -49,10 +49,10 @@ jobs:
         with:
           token: ${{ secrets.BUMP_TOKEN || secrets.GITHUB_TOKEN }}
           branch: bump/editor-${{ steps.v.outputs.latest }}
-          commit-message: 'Bump Thumbcode editor (openvscode-server) to ${{ steps.v.outputs.latest }}'
+          commit-message: 'Bump Thumbcode editor (code-server) to ${{ steps.v.outputs.latest }}'
           title: 'Bump Thumbcode editor to ${{ steps.v.outputs.latest }}'
           body: |
-            openvscode-server [${{ steps.v.outputs.latest }}](https://github.com/gitpod-io/openvscode-server/releases/tag/openvscode-server-${{ steps.v.outputs.latest }}) is out.
+            code-server [${{ steps.v.outputs.latest }}](https://github.com/coder/code-server/releases/tag/${{ steps.v.outputs.latest }}) is out.
             A bundle built with it passed `scripts/smoke-test.sh` in this run.
 
             After merging, release it: `scripts/release.sh <next version>`.

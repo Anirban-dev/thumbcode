@@ -4,14 +4,14 @@
                         ┌──────────────────────── Thumbcode (server.js) ──────────────────────────┐
 browser ──HTTP/WS──►    │ /__thumbcode/*        mobile layer files, health, settings API              │
  (phone)   :41739       │ /proxy/<port>/*    ──► 127.0.0.1:<port>   (your dev servers)              │
-                        │ everything else    ──► openvscode-server on 127.0.0.1:<random>            │
+                        │ everything else    ──► the editor on 127.0.0.1:<random>                   │
                         │                        + secret token, + mobile layer injected in the page│
                         └───────────────────────────────────────────────────────────────────────────┘
 ```
 
 ## The pieces
 
-**openvscode-server** is the open-source Thumbcode editor, built by Gitpod from Microsoft's editor repository. `npm run setup` downloads it into `vendor/`. Thumbcode starts it as a child process on a random localhost port and checks that it's ready. If it crashes, Thumbcode restarts it, waiting a little longer each time. When Thumbcode stops (Ctrl+C, SIGTERM, terminal closed), it stops the server's whole process group, which includes extension hosts and terminals.
+**The editor** is Microsoft's open-source VS Code server as built by [code-server](https://github.com/coder/code-server), which follows each VS Code release within days or weeks. `npm run setup` downloads code-server's release and keeps two parts of it in `vendor/openvscode-server`: `lib/vscode` (the editor, with GitHub Copilot as a built-in extension) and its Node. code-server's own web server, login page and proxy are not used. 32-bit ARM has no such build and gets Gitpod's openvscode-server 1.109.5, the engine Thumbcode used before; that is where the folder's name comes from, and installed copies look for it there. `server.js`, `mobile.js` and both patches work with either one. Thumbcode starts the editor as a child process on a random localhost port and checks that it's ready. If it crashes, Thumbcode restarts it, waiting a little longer each time. When Thumbcode stops (Ctrl+C, SIGTERM, terminal closed), it stops the server's whole process group, which includes extension hosts and terminals.
 
 **Connection token.** The internal Thumbcode editor requires a secret token. Thumbcode adds it to every request as a cookie on the way in, so the browser never sees it, and no other local process can use the internal port.
 
@@ -96,7 +96,7 @@ The key bar shows only while the on-screen keyboard is up. The page's viewport t
 
 ## Touch selection and the clipboard
 
-The editor and the terminal draw their own text, so the phone's own selection doesn't work there. `setupSelect()` takes over a long-press (`onTextTap()`, called from the gesture handlers in `setupScroll()`) and draws the handles and the bar.
+The editor and the terminal draw their own text, so the phone's own selection doesn't work there. `setupSelect()` takes over a long-press and draws the handles and the bar. The word is selected while the finger is still down (`holdText()`, from the hold timer in `setupScroll()`). Android also sends a `contextmenu` event in the middle of a long-press; `onLongPressMenu()` stops it, or the editor's menu would open with a Copy that has nothing selected yet. The selected text is kept (`sel.text`), so Copy still works if a terminal program redraws the screen first. Headless browsers don't send that `contextmenu`: a test has to dispatch it itself, about 500 ms after `touchstart`.
 
 - **Selecting** is done with mouse events, which both understand. In the terminal, Shift is added when a program uses the mouse itself.
 - **Focus never moves.** If the keyboard is closed, `quiet()` marks the field with `inputmode="none"` before it gets focus; `loud()` undoes that on a real tap or ⌨.
@@ -139,7 +139,7 @@ What code-server has that Thumbcode doesn't, on purpose:
 
 ## Ports view and port detection
 
-openvscode-server shows the **Ports** view and auto-detects ports only when the page passes the editor a `tunnelProvider`. Its options come from the page as JSON, so plain settings can't carry it; code-server builds it into its patched editor. `mobile.js` adds it when `workbench.js` parses the configuration JSON: `JSON.parse` is wrapped once, then restored. Two functions are added:
+The editor shows the **Ports** view and auto-detects ports only when the page passes it a `tunnelProvider`. Its options come from the page as JSON, so plain settings can't carry it. code-server's build has one of its own for its `/proxy/<port>/` paths, which doesn't know Thumbcode's port subdomains; `patch-ports.js` makes it keep ours. `mobile.js` adds it when `workbench.js` parses the configuration JSON: `JSON.parse` is wrapped once, then restored. Two functions are added:
 - **`tunnelProvider.tunnelFactory`** "forwards" a port by returning Thumbcode's proxy URL for it as the local address: `https://3000-<proxy domain>/`, or `<page origin>/proxy/3000/`. The proxy already exists, so nothing is opened.
 - **`resolveExternalUri`** maps `http://localhost:<port>/…` to the same URL for `vscode.env.asExternalUri`, which Live Server, Jupyter and others use. URLs on Thumbcode's own host are left alone.
 
@@ -170,12 +170,19 @@ The Command Palette entry comes from a built-in extension in `thumbcode-extensio
 - **Install:** on every start, `installBuiltinExtension()` copies it into the bundled editor's `extensions/thumbcode`. It can't be uninstalled, isn't in the user's extension list, and comes back after `npm run update-editor`.
 - **How it works:** the extension runs on the server and calls the same `/__thumbcode/api/import` endpoints. Thumbcode gives it its address in `THUMBCODE_INTERNAL_URL`. The UI is native Quick Picks, a progress notification and an output channel.
 
+## Editor page details
+
+What `server.js` does for code-server's build of the editor, besides the proxying:
+- **Page configuration.** Its addresses are relative, so the webview address is made absolute. The options for code-server's own server (its update check, logout, service worker, proxy template, telemetry) are removed, and the product name is set to Thumbcode.
+- **`POST /mint-key`.** The editor encrypts saved logins (GitHub, Copilot) in the browser with a key that is half from the server. Thumbcode keeps that half in `<data>/web-key` (0600) and gives it only to its own page. Deleting the file signs every browser out.
+- **Compression.** The editor's server sends its files uncompressed, and `workbench.js` alone is about 26 MB. Thumbcode gzips scripts, styles, JSON, SVG and wasm; `workbench.js` is patched and compressed once, when the editor is ready, and kept in memory.
+
 ## Updates
 
-The Thumbcode editor is openvscode-server in `vendor/openvscode-server`, downloaded by `scripts/fetch-editor.sh`, which stages, patches and swaps the folder.
+The editor is in `vendor/openvscode-server`, downloaded by `scripts/fetch-editor.sh`, which stages, patches and swaps the folder.
 
 `server.js` side:
-- **Daily check.** It asks GitHub for the latest openvscode-server release and the latest Thumbcode release (`THUMBCODE_GITHUB`, default `Anirban-dev/thumbcode`; a 404 means none published yet), then caches both in `state.json`. `api/update` reports `appLatest` / `appAvailable` next to the editor fields (`current` / `latest`).
+- **Daily check.** It asks GitHub for the latest code-server release (on 32-bit ARM: openvscode-server) and the latest Thumbcode release (`THUMBCODE_GITHUB`, default `Anirban-dev/thumbcode`; a 404 means none published yet), then caches both in `state.json`. `api/update` reports `appLatest` / `appAvailable` next to the editor fields (`current` / `latest`).
 - **`updateEditor()`.** It runs the fetch script, then restarts the editor.
 - **Version watch.** A 10-second check compares `.thumbcode-version` with the version the editor was started on, and restarts the editor when they differ. This catches updates from the CLI and from the other instance sharing the checkout.
 - **Auto-update.** It runs the fetch script in `main()` before `startEditor()`.

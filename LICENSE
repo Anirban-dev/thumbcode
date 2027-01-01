@@ -22,11 +22,15 @@ SOFTWARE.
 
 ---
 
-Release bundles and Docker images also contain openvscode-server
-(https://github.com/gitpod-io/openvscode-server), Gitpod's build of the
-open-source VS Code server. It is licensed under the same MIT License as
-above, Copyright (c) 2015 - present Microsoft Corporation, with changes by
-Gitpod; see https://github.com/gitpod-io/openvscode-server/blob/main/LICENSE.txt
+Release bundles and Docker images also contain the open-source VS Code server
+as built by code-server (https://github.com/coder/code-server). It is licensed
+under the same MIT License as above, Copyright (c) 2015 - present Microsoft
+Corporation, with changes Copyright (c) 2019 Coder Technologies Inc.; see
+https://github.com/coder/code-server/blob/main/LICENSE
 
-Thumbcode is not affiliated with or endorsed by Microsoft or Gitpod.
+On 32-bit ARM they contain Gitpod's build instead, openvscode-server
+(https://github.com/gitpod-io/openvscode-server), under the same license; see
+https://github.com/gitpod-io/openvscode-server/blob/main/LICENSE.txt
+
+Thumbcode is not affiliated with or endorsed by Microsoft, Coder or Gitpod.
 Visual Studio Code and VS Code are trademarks of Microsoft Corporation.

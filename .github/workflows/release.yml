@@ -84,7 +84,7 @@ jobs:
           \`\`\`
           **Docker:** \`ghcr.io/${GITHUB_REPOSITORY,,}:${{ needs.bundles.outputs.version }}\` (slim) or \`:${{ needs.bundles.outputs.version }}-full\` (dev tools included).
 
-          Thumbcode editor (openvscode-server) $(cat THUMBCODE_EDITOR_VERSION) inside.
+          Thumbcode editor $(cat THUMBCODE_EDITOR_VERSION) (VS Code from code-server) inside; the armhf bundle has an older editor, 1.109.5.
           NOTES
       - uses: softprops/action-gh-release@v2
         with:
@@ -136,7 +136,7 @@ jobs:
             type=raw,value=${{ matrix.target == 'full' && 'full' || 'latest' }},suffix=,enable=${{ needs.bundles.outputs.prerelease != 'true' }}
           labels: |
             org.opencontainers.image.title=Thumbcode${{ matrix.target == 'full' && ' (full)' || '' }}
-            org.opencontainers.image.description=Mobile-first Thumbcode in the browser (openvscode-server)
+            org.opencontainers.image.description=Mobile-first Thumbcode in the browser (VS Code from code-server)
       - uses: docker/build-push-action@v6
         with:
           context: .

@@ -16,7 +16,7 @@
 #                     docker build --target full -t thumbcode:full .
 #
 # No Node.js base image: Thumbcode runs on the Node runtime bundled inside
-# openvscode-server, so a plain Debian image is enough.
+# the editor, so a plain Debian image is enough.
 
 # ---------------------------------------------------------------- base ----
 FROM debian:bookworm-slim AS base
@@ -33,8 +33,8 @@ COPY public ./public
 COPY settings ./settings
 COPY thumbcode-extension ./thumbcode-extension
 
-# Downloads openvscode-server for the image's CPU (x64/arm64/armhf): the
-# version in THUMBCODE_EDITOR_VERSION, or --build-arg THUMBCODE_EDITOR_VERSION=v1.x.y
+# Downloads the editor for the image's CPU (x64/arm64; armhf gets an older one):
+# the version in THUMBCODE_EDITOR_VERSION, or --build-arg THUMBCODE_EDITOR_VERSION=v4.x.y
 # CI passes a GitHub token as a build secret (never stored in the image) so
 # the GitHub API lookup isn't rate-limited; local builds work without it.
 ARG THUMBCODE_EDITOR_VERSION=

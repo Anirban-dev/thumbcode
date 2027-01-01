@@ -36,7 +36,7 @@ In the phone layout:
 - **One editor at a time:** there's no side-by-side split on a phone. The split buttons are hidden, and anything that would open a file beside another (Ctrl+\\, "Open to the Side", Markdown preview, extensions) puts it in a tab instead. PCs and wider screens still split as normal.
 - **The agents drawer's view tabs** (Chat and extension panels) sit in a spaced row at its top. All of them are there; the row scrolls sideways when they don't fit, and the selected one is a solid tile.
 - Only one drawer is open at a time; opening one closes the other. The icon column on the left of the files drawer switches between Explorer, Search, Source Control, Run & Debug, Extensions and any extension views. All of them are in the column, which scrolls if they don't fit. The selected one is a solid tile in the accent colour.
-- **Thumbcode's own menu** (File, Edit, Selection, View, Go, Run, Terminal, Help) is the ≡ at the top of the drawer. It's also in the quick-actions sheet as **Menu Bar**.
+- **Thumbcode's own menu** (File, Edit, Selection, View, Go, Run, Terminal, Help) is in the quick-actions sheet (☰ in the status bar) as **Menu Bar**.
 - **Tapping a file** in the drawer opens it and closes the drawer.
 - The editor and terminal use the full width.
 - Phone-friendly Thumbcode defaults apply: no minimap, word wrap, larger scrollbars, autosave, smaller fonts, no glyph margin. Anything you set in `settings.json` still wins, and your PC keeps its own layout.
@@ -139,12 +139,12 @@ Tap ⇧ first to **select** while you drag.
 
 In a file or the terminal:
 
-1. **Long-press a word** to select it (in a file, double-tap works too).
+1. **Long-press a word** to select it (in a file, double-tap works too). It's selected while your finger is still down, with the bar right there.
 2. **Drag the two handles** to change the selection. In a file, dragging past the edge scrolls.
-3. Tap a button in the small bar: **Copy**, **Cut**, **Paste**, **All** (the whole file) or **⋯** (Thumbcode's right-click menu). The terminal has Copy and Paste. Long-press an empty spot to only paste.
+3. Tap a button in the small bar: **Copy**, **Cut**, **Paste**, **All** (the whole file) or **⋯** (Thumbcode's right-click menu, with everything else). The terminal has Copy, Paste and ⋯. Long-press an empty spot to only paste.
 
 - The keyboard stays as it was: open or closed.
-- In the terminal this also works in programs that use the mouse themselves, such as vim.
+- In the terminal this also works in programs that use the mouse themselves, such as vim. Copy gives the text you selected, even if the program has changed the screen since.
 - Ctrl on the key bar, then C, X or V does the same. You can also add `copy`, `cut` and `paste` keys to your [key rows](#key-tokens). In the terminal, Ctrl then C copies if text is selected; otherwise it stops the running program, as usual.
 - If the browser doesn't let Thumbcode read the clipboard, Paste opens a small box: long-press in it and choose your phone's own Paste. See [Paste opens a box](troubleshooting.md#paste-opens-a-box-instead-of-pasting).
 - Text boxes (Search, Chat…) use your phone's own selection.
@@ -182,7 +182,7 @@ The editor, the lists (Explorer, Search…) and the terminal scroll at a speed y
 |---|---|---|
 | **Normal** | drag with one finger (1.5× the finger's movement) | scroll (1×) |
 | **Fast**, 5× normal | drag with **two fingers** | hold **Alt** |
-| **Precise**, ¼ of normal | **hold still** for a moment (0.4 s), then drag (lifting without dragging [selects a word](#selecting-copying-and-pasting)) | hold **Ctrl+Alt** |
+| **Precise**, ¼ of normal | **hold still** for a moment (0.4 s), then drag (holding also [selects the word](#selecting-copying-and-pasting)) | hold **Ctrl+Alt** |
 
 - A flick keeps rolling after you lift the finger. Tap to stop it; that tap doesn't move the cursor or open anything.
 - Two fingers moving together scroll; moving apart or closer they [zoom](#zooming-the-editor).

@@ -4,11 +4,11 @@
 [![Release](https://img.shields.io/github/v/release/Anirban-dev/thumbcode)](https://github.com/Anirban-dev/thumbcode/releases/latest)
 [![Docker](https://img.shields.io/badge/ghcr.io-anirban--dev%2Fthumbcode-blue)](https://github.com/Anirban-dev/thumbcode/pkgs/container/thumbcode)
 
-**A standalone, mobile-first Thumbcode for your phone and tablet.**
+**A self-hosted, mobile-first code editor in the browser, for your phone and tablet.**
 
-Thumbcode runs the full open-source editor ([openvscode-server](https://github.com/gitpod-io/openvscode-server)) in your browser. It is **responsive**, like a website:
-- **On a PC** it is exactly the normal Thumbcode, the same as code-server.
-- **On a phone** it switches to a phone-optimised Thumbcode, with every feature still there:
+Thumbcode runs a full open-source editor (the browser build of VS Code from [code-server](https://github.com/coder/code-server)) and adds a layer that makes it usable by touch. It is **responsive**, like a website:
+- **On a PC** it is the normal desktop editor, as in code-server.
+- **On a phone** it switches to a phone layout, with every feature still there:
   - a ☰ button opens Explorer, Search, Git, Extensions and the rest as a full-screen drawer
   - the editor and terminal use the full width
   - touch-friendly defaults apply on that device only
@@ -22,7 +22,7 @@ On top of that it adds a mobile toolkit inspired by Acode:
 - a layout that stays visible when the keyboard opens
 - pinch the editor (or Ctrl + scroll) to zoom its text
 
-The extension marketplace (Open VSX), settings, profiles, keybindings, terminals, debugging and Git all work as in normal Thumbcode. Thumbcode does not need code-server or Microsoft's servers.
+The extension marketplace (Open VSX), settings, profiles, keybindings, terminals, debugging and Git all work as in the desktop editor. GitHub Copilot is built in; sign in with GitHub to use it. You don't need to install code-server, and Thumbcode doesn't use Microsoft's servers.
 
 ## Install with an AI agent
 
@@ -50,11 +50,11 @@ Three ways, all ending in the same Thumbcode on port **41739**:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Anirban-dev/thumbcode/main/install.sh | bash
-# a specific release:   … | THUMBCODE_VERSION=v1.0.0 bash
+# a specific release:   … | THUMBCODE_VERSION=vX.Y.Z bash
 # from a source folder: ./install.sh
 ```
 
-It downloads the **release bundle** for your CPU from [GitHub Releases](https://github.com/Anirban-dev/thumbcode/releases): one tarball with Thumbcode, the Thumbcode editor and its own Node runtime, already patched. It is **fully standalone**: it needs only `bash`, `curl` (or `wget`) and `tar`. There is no Node.js, no npm, no git and no build step. The installer:
+It downloads the **release bundle** for your CPU from [GitHub Releases](https://github.com/Anirban-dev/thumbcode/releases): one tarball with Thumbcode, the Thumbcode editor and its own Node runtime, already patched. It is **fully standalone**: it needs only `bash`, `curl` (or `wget`) and `tar`. There is no Node.js, no npm, no git and no build step. If the [Releases page](https://github.com/Anirban-dev/thumbcode/releases) has no bundle for your CPU, it says so and installs from the source on `main` instead, downloading the editor separately; the result is the same. The installer:
 - installs the bundle and the `thumbcode` command
 - starts Thumbcode on port **41739**
 
@@ -166,15 +166,17 @@ npm run dev       # port 3000, auto-restarts on code changes, Ctrl+C stops
 
 ```
 install.sh                 one-command install into ~/.local (uninstall is in the UI)
-THUMBCODE_EDITOR_VERSION             the Thumbcode editor (openvscode-server) version releases and images ship
-bin/thumbcode             the `thumbcode` command (start, stop, status, traefik, …)
+THUMBCODE_EDITOR_VERSION   the editor version (a code-server release) that releases and images ship
+bin/thumbcode              the `thumbcode` command (start, stop, status, traefik, …)
 server.js                  the app: proxy, editor supervisor, dev-server proxy
 public/                    mobile layer injected into Thumbcode (mobile.js, mobile.css), icon, manifest
-settings/phone-defaults.json  Thumbcode defaults for the phone layout
-scripts/fetch-editor.sh    downloads openvscode-server (with its own Node) into vendor/
+settings/phone-defaults.json  editor defaults for the phone layout
+scripts/fetch-editor.sh    downloads the editor (with its own Node) into vendor/
 scripts/patch-webview.js   serves webviews locally instead of from Microsoft's CDN
+scripts/patch-ports.js     drops stopped servers from the Ports view (applied while serving)
+scripts/app-update.js      updates from pushes to `main`
 scripts/import-data.js     import settings & extensions from code-server, VS Code, Cursor, …
-thumbcode-extension/          built-in extension: Thumbcode commands in the Command Palette
+thumbcode-extension/       built-in extension: Thumbcode commands in the Command Palette
 scripts/dev.js             `npm run dev` runner: restart on change, Ctrl+C stops all
 scripts/build-dist.sh      builds the release bundles (dist/thumbcode-linux-<cpu>.tar.gz)
 scripts/smoke-test.sh      installs a bundle in a throwaway HOME and checks it end to end
@@ -182,11 +184,11 @@ scripts/release.sh         cuts a release: version bump, checks, tag
 scripts/check-docs.py      checks the links between the docs
 scripts/docker-entrypoint.sh  applies PUID/PGID, then drops to the "node" user
 Dockerfile, deploy/        container images (slim and full), docker-compose (plain and Traefik)
-.github/workflows/         CI, releases (bundles + images), weekly Thumbcode bump
-thumbcode.service         systemd unit
+.github/workflows/         CI, releases (bundles + images), weekly editor bump
+thumbcode.service          systemd unit
 llms.txt                   install & run instructions for AI agents
 ```
 
 ## License
 
-MIT, see [LICENSE](LICENSE). The bundled openvscode-server is MIT too (Microsoft / Gitpod). Thumbcode is not affiliated with Microsoft; VS Code is a Microsoft trademark.
+MIT, see [LICENSE](LICENSE). The bundled editor is MIT too (Microsoft / Coder; on 32-bit ARM, Microsoft / Gitpod). The GitHub Copilot extension inside it is MIT as well; using it needs a GitHub account and is subject to GitHub's terms. Thumbcode is not affiliated with Microsoft; VS Code is a Microsoft trademark.

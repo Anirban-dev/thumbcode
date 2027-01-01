@@ -1,6 +1,6 @@
 # Thumbcode
 
-> Mobile-first full Thumbcode in the browser (openvscode-server + a mobile layer), for coding from a phone on your own server or dev container. A desktop editor on a PC, an optimized layout on phones.
+> Mobile-first full Thumbcode in the browser (code-server's VS Code build + a mobile layer), for coding from a phone on your own server or dev container. A desktop editor on a PC, an optimized layout on phones.
 
 This file is for AI agents asked to install, set up or run Thumbcode for a user. Follow it step by step.
 

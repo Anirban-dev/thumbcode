@@ -20,12 +20,15 @@ Thumbcode needs no configuration. Everything below is optional and set through e
 | `THUMBCODE_DATA_DIR` | `~/.local/share/thumbcode` (`~/.local/share/thumbcode-dev` in dev) | Where settings, extensions and state are stored |
 | `THUMBCODE_PUBLIC_URL` | – | Public URL, e.g. `https://code.example.com`. Used to give terminal tools an absolute `VSCODE_PROXY_URI`. |
 | `THUMBCODE_PROXY_DOMAIN` | – | Port subdomains, like code-server's `--proxy-domain`. With `{{port}}-mobile.example.com`, `https://3000-mobile.example.com` shows the app on port 3000. A plain domain (`example.com`) means `{{port}}.example.com`. Several are allowed, separated by commas. Set it with `thumbcode config proxy_domain …` or `thumbcode traefik <domain> --ports`. See [dev servers](dev-servers.md#c-thumbcodes-own-port-subdomains). |
-| `THUMBCODE_EDITOR_VERSION` | latest | For `npm run setup`: install a specific openvscode-server release, e.g. `v1.109.5` |
+| `THUMBCODE_EDITOR_VERSION` | latest | For `npm run setup`: install a specific editor: a [code-server release](https://github.com/coder/code-server/releases), e.g. `v4.151.0`. A `v1.x.y` version installs that openvscode-server release instead. |
 | `THUMBCODE_AUTO_UPDATE` | – (off; the UI switch decides) | `1`: update the editor whenever Thumbcode starts. `0`: never. See [Updating](#updating). |
 | `THUMBCODE_UPDATE_CHECK` | `1` | `0` turns off the checks for a new editor, a new Thumbcode release and new pushes |
 | `THUMBCODE_UPDATE_BRANCH` | `main` | Branch whose pushes the UI offers as updates. `off`: no push updates, and an installed push is ignored (the way back if one breaks Thumbcode). See [Updating](#updating). |
 | `THUMBCODE_GITHUB` | `Anirban-dev/thumbcode` | GitHub repo (owner/name) that releases and pushes come from: used by the installer and the update check. For forks. |
-| `THUMBCODE_VERSION` | latest release | For `install.sh`: install that release, e.g. `v1.0.0` |
+| `THUMBCODE_VERSION` | latest release | For `install.sh`: install that release, `vX.Y.Z`. It must have a bundle on the Releases page. |
+| `THUMBCODE_SOURCE` | `release` (or the checkout `install.sh` is run from) | For `install.sh`: install from a local folder, a downloaded bundle, a git URL or a `.tar.gz` URL instead |
+| `THUMBCODE_PREFIX` | `~/.local` | For `install.sh`: where to install |
+| `THUMBCODE_NO_START` | `0` | For `install.sh`: `1` installs without starting (same as `--no-start`) |
 | `THUMBCODE_UPDATE_VIA` | – (set in the Docker image) | Text shown instead of the editor's and releases' Update buttons, for copies whose files can't be replaced. Push updates still work there. |
 | `THUMBCODE_DEBUG` | – | `1` prints all Thumbcode editor output |
 | `THUMBCODE_PORT` | – | Overrides the port. Meant for tests; normally leave it unset. |
@@ -50,6 +53,7 @@ THUMBCODE_DEBUG=1 npm run dev
 │       └── profiles/          Thumbcode profiles
 ├── extensions/                installed extensions
 ├── state.json                 last opened folder
+├── web-key                    half of the key that encrypts saved logins in the browser (deleting it signs you out)
 └── connection-token           secret between Thumbcode and its Thumbcode editor (never sent to the browser)
 ```
 
@@ -104,7 +108,7 @@ Edit that file to change the phone layout's defaults.
 
 ## Updating
 
-Thumbcode runs **openvscode-server**, Gitpod's open-source build of the Thumbcode editor, downloaded from [its GitHub releases](https://github.com/gitpod-io/openvscode-server/releases). It isn't a library or a fork; it runs unmodified apart from the webview patch. It lives in `vendor/openvscode-server/` (installed: `~/.local/lib/thumbcode/vendor/openvscode-server/`), and its version is in `.thumbcode-version` there. Its releases follow the editor's by a few weeks, so the newest editor version may not be available yet.
+Thumbcode runs the open-source VS Code editor as built by **code-server**, downloaded from [its GitHub releases](https://github.com/coder/code-server/releases). code-server 4.151.0 contains VS Code 1.151.0: the last two numbers match. (On 32-bit ARM, which code-server has no build for, it stays on Gitpod's openvscode-server 1.109.5.) It isn't a library or a fork; it runs unmodified apart from two small patches: webviews are served locally (`scripts/patch-webview.js`), and stopped servers leave the Ports view (`scripts/patch-ports.js`, applied while serving, not on disk). It lives in `vendor/openvscode-server/` (installed: `~/.local/lib/thumbcode/vendor/openvscode-server/`), and its version is in `.thumbcode-version` there. Its releases follow VS Code's by days to a few weeks, so the newest editor version may not be available yet.
 
 | What | Automatic? | How |
 |---|---|---|
@@ -138,5 +142,5 @@ Settings:
 |---|---|
 | Mobile Settings → Updates → *Update the editor automatically when Thumbcode starts* | Updates before the editor opens, so no session is interrupted. Same as `THUMBCODE_AUTO_UPDATE=1`. |
 | `THUMBCODE_AUTO_UPDATE=1` / `0` | Forces automatic updates on or off. The UI switch is then locked. Set it with `thumbcode config auto_update 1`. |
-| `THUMBCODE_UPDATE_CHECK=0` | No daily check, and no banner. The checks are the only requests Thumbcode makes on its own: anonymous GETs to GitHub (the newest openvscode-server, the newest Thumbcode release, the newest push). |
+| `THUMBCODE_UPDATE_CHECK=0` | No daily check, and no banner. The checks are the only requests Thumbcode makes on its own: anonymous GETs to GitHub (the newest code-server, the newest Thumbcode release, the newest push). |
 | `THUMBCODE_EDITOR_VERSION=v1.xx.x` | Pins the editor to that version: no update offers, and `update-editor` installs exactly that version |

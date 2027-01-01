@@ -22,7 +22,7 @@ The version is `"version"` in `package.json` (X.Y.Z); the app shows it next to t
 | Users must do something (a setting renamed, data moved) | X | 1.2.0 → 2.0.0 |
 | Docs, CI or Dockerfile only | none | |
 
-`THUMBCODE_EDITOR_VERSION` is a different thing: the bundled editor (openvscode-server). Change it only to ship another editor.
+`THUMBCODE_EDITOR_VERSION` is a different thing: the bundled editor (a code-server release, `v4.x.y`). Change it only to ship another editor.
 
 ## What a push can't deliver
 

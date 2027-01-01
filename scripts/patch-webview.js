@@ -23,14 +23,17 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 
+// done: how an editor that already does it (code-server) looks.
 const PATCHES = [
   {
+    done: 'if (parent.hostname === hostname) {',
     mark: '/* thumbcode: same-host webviews */',
     anchor: 'const hostname = location.hostname;',
     apply: (s, p) => s.replace(p.anchor, `${p.anchor}\n\t\t\t\t${p.mark}\n` +
       '\t\t\t\tif (parentOrigin && new URL(parentOrigin).hostname === hostname) { return start(parentOrigin); }'),
   },
   {
+    done: 'navigator.serviceWorker.register(swPath)',
     mark: '/* thumbcode: classic service worker */',
     anchor: "navigator.serviceWorker.register(swPath, { type: 'module' })",
     apply: (s, p) => s.replace(p.anchor, `${p.mark} navigator.serviceWorker.register(swPath)`),
@@ -41,7 +44,7 @@ function patchWebview(editorDir) {
   const file = path.join(editorDir, 'out/vs/workbench/contrib/webview/browser/pre/index.html');
   if (!fs.existsSync(file)) return { ok: false, reason: 'webview index.html not found' };
   let html = fs.readFileSync(file, 'utf8');
-  const todo = PATCHES.filter((p) => !html.includes(p.mark));
+  const todo = PATCHES.filter((p) => !html.includes(p.mark) && !html.includes(p.done));
   if (!todo.length) return { ok: true, already: true };
 
   // Find the inline script covered by the CSP hash before changing anything.

@@ -11,7 +11,7 @@
 #
 # Installs everything under ~/.local, like opencode and other CLI tools, so it
 # survives rebuilds of a fat dev container where ~/.local is a mounted volume:
-#   ~/.local/lib/thumbcode      app + bundled Thumbcode editor (openvscode-server)
+#   ~/.local/lib/thumbcode      app + bundled Thumbcode editor (VS Code from code-server)
 #   ~/.local/share/thumbcode    your settings, extensions, logs
 #   ~/.local/bin/thumbcode      the command
 #
@@ -56,7 +56,7 @@ fetch() { if command -v curl >/dev/null; then curl -fsSL "$1"; else wget -qO- "$
 echo "${B}Thumbcode installer${N} ${D}— mobile-first Thumbcode${N}"
 
 # ---------------------------------------------------------------- platform
-[ "$(uname -s)" = Linux ] || die "Linux only (openvscode-server has Linux builds only)"
+[ "$(uname -s)" = Linux ] || die "Linux only (the bundled editor is a Linux build)"
 case "$(uname -m)" in
   x86_64|amd64) ARCH=x64 ;; aarch64|arm64) ARCH=arm64 ;; armv7*) ARCH=armhf ;;
   *) die "unsupported CPU: $(uname -m) (Thumbcode editor builds: x64, arm64, armhf)" ;;
@@ -135,7 +135,7 @@ fi
 chmod +x "$STAGE/bin/thumbcode" "$STAGE/install.sh" "$STAGE/scripts/"*.sh 2>/dev/null || true
 
 # ---------------------------------------------------------------- Thumbcode editor
-step "Thumbcode editor (openvscode-server, with its own Node runtime)"
+step "Thumbcode editor (with its own Node runtime)"
 ver_of() { sed 's/^v//' "$1/.thumbcode-version" 2>/dev/null || true; }
 newer() { [ -n "$1" ] && [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -1)" = "$1" ]; }
 if [ -d "$STAGE/vendor/openvscode-server" ]; then

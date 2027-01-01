@@ -107,6 +107,10 @@ Panels such as Claude Code's are webviews drawn in a separate layer over the sid
 
 Thumbcode uses [Open VSX](https://open-vsx.org). Microsoft-only extensions (Pylance, C# Dev Kit, Live Share, Remote-*) aren't published there. Use the open alternatives (e.g. BasedPyright for Python), or download a `.vsix` and use *Extensions → ⋯ → Install from VSIX…* (check the extension's license first).
 
+### Copilot: "The extension 'GitHub.copilot-chat' cannot be installed because it was not found"
+
+That comes from the older editor (1.109), which looks for Copilot on Open VSX, where GitHub doesn't publish it. Since 4.151 the editor has Copilot built in. Update the editor (☰ → **Updates…**, or `thumbcode update-editor`; with Docker, pull the new image) and sign in from the Chat view. If you had installed a Copilot `.vsix` by hand, uninstall it. 32-bit ARM stays on the older editor, so Copilot isn't available there.
+
 ### The import prompt never appeared, or I skipped it
 
 It is shown once, and only when another editor's data is found. Import any time:
@@ -119,7 +123,7 @@ If your editor wasn't found, give its folder, for example `thumbcode import ~/.l
 
 ### An imported extension is missing
 
-The import log names each extension it couldn't bring over. Usually the extension needs a newer editor than the bundled one, and Open VSX has no older compatible version. Check for a newer editor (Command Palette → *Thumbcode: Check for Updates…*). openvscode-server releases follow the editor's by a few weeks, so it may not be out yet. You can also install an older `.vsix` of the extension by hand. Reload the window after importing.
+The import log names each extension it couldn't bring over. Usually the extension needs a newer editor than the bundled one, and Open VSX has no older compatible version. Check for a newer editor (Command Palette → *Thumbcode: Check for Updates…*). Its releases follow VS Code's by days to a few weeks, so it may not be out yet. You can also install an older `.vsix` of the extension by hand. Reload the window after importing.
 
 ### `https://3000-mobile.example.com` doesn't reach my app
 
@@ -130,7 +134,7 @@ The import log names each extension it couldn't bring over. Usually the extensio
 
 ### "Do you trust the authors of the files in this folder?" every time
 
-Trust is stored per browser. Tap *Yes* once per device, or tick "Trust the authors of all files in the parent folder" for your projects folder.
+Trust is stored per browser. Trust the folder once per device, or tick "Trust the authors of all files in the parent folder" for your projects folder.
 
 ### Update problems
 

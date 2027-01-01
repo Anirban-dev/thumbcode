@@ -1,7 +1,7 @@
 {
   "name": "thumbcode",
   "version": "1.1.1",
-  "description": "Thumbcode: a standalone, mobile-first Thumbcode in the browser (openvscode-server + mobile toolkit)",
+  "description": "Thumbcode: a standalone, mobile-first Thumbcode in the browser (VS Code for the web + mobile toolkit)",
   "main": "server.js",
   "scripts": {
     "setup": "bash scripts/fetch-editor.sh",

@@ -3,8 +3,8 @@
  * Thumbcode — a standalone, mobile-first code editor in the browser (built on VS Code).
  *
  * One process, one port (41739 for `npm start`, 3000 for `npm run dev`):
- *   - starts and supervises its own editor (openvscode-server, Gitpod's
- *     open-source build; downloaded by scripts/fetch-editor.sh)
+ *   - starts and supervises its own editor (VS Code from Coder's code-server
+ *     releases; downloaded by scripts/fetch-editor.sh)
  *   - injects the mobile toolkit (extra-keys bar, sticky modifiers, trackpad,
  *     gestures, quick actions) into the editor page
  *   - proxies dev servers: /proxy/<port>/ and /absproxy/<port>/
@@ -14,7 +14,7 @@
  * code-server port proxy (https://41739-code.<domain>), or a reverse proxy
  * such as Traefik with an auth middleware. See docs/.
  *
- * Zero npm dependencies. Runs on the Node bundled in openvscode-server.
+ * Zero npm dependencies. Runs on the Node bundled with the editor.
  */
 'use strict';
 
@@ -24,6 +24,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
+const zlib = require('zlib');
 const { spawn } = require('child_process');
 const { patchWebview } = require('./scripts/patch-webview');
 const { patchPorts } = require('./scripts/patch-ports');
@@ -238,6 +239,7 @@ async function startEditor() {
     editorReady = true;
     restarts = 0;
     log(`Thumbcode editor ready (internal 127.0.0.1:${editorPort})`);
+    loadWorkbench().catch(() => {}); // ready before the first page asks
     if (!bannerShown) { bannerShown = true; printBanner(); }
   } else if (child === me && !stopping) {
     // Didn't come up within a minute: kill it, the exit handler starts a new one.
@@ -344,6 +346,15 @@ function injectWorkbench(html) {
         const encode = (t) => t.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
         const cfg = JSON.parse(decode(data));
         if (!cfg.webviewEndpoint) cfg.webviewEndpoint = `${base[1]}/out/vs/workbench/contrib/webview/browser/pre`;
+        if (!/^(\/|https?:)/.test(cfg.webviewEndpoint)) cfg.webviewEndpoint = '/' + cfg.webviewEndpoint.replace(/^\.\//, '');
+        // What belongs to the code-server program, which isn't used here: its
+        // update check, service worker, telemetry, welcome page and name.
+        const product = cfg.productConfiguration;
+        if (product && product.codeServerVersion) {
+          for (const k of ['updateEndpoint', 'logoutEndpoint', 'serviceWorker', 'proxyEndpointTemplate', 'telemetryEndpoint']) delete product[k];
+          Object.assign(product, { nameShort: 'Thumbcode', nameLong: 'Thumbcode', enableTelemetry: false });
+          cfg.isEnabledCoderGettingStarted = false;
+        }
         return a + encode(JSON.stringify(cfg)) + z;
       } catch { return m; }
     });
@@ -391,7 +402,7 @@ function webviewWorkerVersion() {
     const js = fs.readFileSync(WORKBENCH_JS, 'utf8');
     const i = js.indexOf('swVersion:String(this.');
     if (i > 0) {
-      const field = /swVersion:String\(this\.(\w+)\)/.exec(js.slice(i, i + 40))[1];
+      const field = /swVersion:String\(this\.(\w+)\)/.exec(js.slice(i, i + 80))[1];
       const m = new RegExp(`this\\.${field}=(\\d+)`).exec(js.slice(Math.max(0, i - 20000), i));
       if (m) swVersionCache = m[1];
     }
@@ -607,6 +618,10 @@ let updateCheck = { latest: saved.latest || '', appLatest: saved.appLatest || ''
 // Where Thumbcode releases are published (owner/repo on GitHub).
 const THUMBCODE_GITHUB = process.env.THUMBCODE_GITHUB || 'Anirban-dev/thumbcode';
 
+// 32-bit ARM has no code-server build and stays on the last openvscode-server
+// (see scripts/fetch-editor.sh).
+const EDITOR_REPO = process.arch === 'arm' ? 'gitpod-io/openvscode-server' : 'coder/code-server';
+
 const plainVersion = (v) => String(v || '').replace(/^openvscode-server-/, '').replace(/^v/, '');
 function newer(a, b) { // is a newer than b?
   const pa = plainVersion(a).split('.').map(Number), pb = plainVersion(b).split('.').map(Number);
@@ -623,10 +638,10 @@ async function latestRelease(repo) {
   return r.json();
 }
 
-// One check covers both: the newest openvscode-server (the editor) and the
+// One check covers both: the newest editor and the
 // newest Thumbcode release (which also brings the editor it was tested with).
 async function checkUpdate() {
-  const [vs, pc] = await Promise.allSettled([latestRelease('gitpod-io/openvscode-server'), latestRelease(THUMBCODE_GITHUB), checkPush()]);
+  const [vs, pc] = await Promise.allSettled([latestRelease(EDITOR_REPO), latestRelease(THUMBCODE_GITHUB), checkPush()]);
   const errors = [];
   if (vs.status === 'fulfilled' && vs.value) updateCheck.latest = plainVersion(vs.value.tag_name);
   else if (vs.status === 'rejected') errors.push(vs.reason.message);
@@ -784,7 +799,7 @@ if (require.main === module && !process.argv.some((a) => a === '--import' || a =
 let importJob = null;
 function importOptions(what = {}) {
   let editorVersion = '0.0.0';
-  try { editorVersion = JSON.parse(fs.readFileSync(path.join(EDITOR_DIR, 'package.json'), 'utf8')).version; } catch {}
+  try { editorVersion = JSON.parse(fs.readFileSync(path.join(EDITOR_DIR, 'product.json'), 'utf8')).version; } catch {}
   return {
     userDir: path.join(SERVER_DATA_DIR, 'data', 'User'),
     extensionsDir: EXTENSIONS_DIR, serverDataDir: SERVER_DATA_DIR,
@@ -820,17 +835,45 @@ const WEBVIEW_ALIAS = /^\/__webview-\d+(\/[^?#]*\/webview\/browser\/pre\/.*)$/;
 // the browser (nothing changes on disk). The page asks for it with
 // ?thumbcode=<N>: browsers keep this file for a year, so bump WORKBENCH_PATCH
 // when that patch changes. Returns false to serve the editor's own file.
-const WORKBENCH_PATCH = 1;
+const WORKBENCH_PATCH = 2;
 const WORKBENCH_JS = path.join(EDITOR_DIR, 'out', 'vs', 'code', 'browser', 'workbench', 'workbench.js');
 const WORKBENCH_RE = /^\/[^?#]*\/out\/vs\/code\/browser\/workbench\/workbench\.js\?thumbcode=\d+$/;
-function serveWorkbench(req, res) {
+// It is big (26 MB), so it's compressed, once per editor version.
+let workbench = null; // { key, ready: a promise of the gzipped script }
+function loadWorkbench() {
+  const st = fs.statSync(WORKBENCH_JS);
+  const key = `${st.mtimeMs}-${st.size}`;
+  if (workbench && workbench.key === key) return workbench.ready;
+  const ready = (async () => {
+    // latin1 keeps every byte as it is; the patterns are plain ASCII.
+    const { js, skipped } = patchPorts(await fs.promises.readFile(WORKBENCH_JS, 'latin1'));
+    if (skipped.length) log(`ports patch skipped (${skipped.join(', ')}): this editor version is different`);
+    const gz = await new Promise((ok, no) => zlib.gzip(Buffer.from(js, 'latin1'), { level: 6 }, (e, b) => (e ? no(e) : ok(b))));
+    return gz;
+  })();
+  ready.catch(() => { workbench = null; });
+  workbench = { key, ready };
+  return ready;
+}
+const takesGzip = (req) => /\bgzip\b/.test(String(req.headers['accept-encoding'] || ''));
+async function serveWorkbench(req, res) {
   if (req.method !== 'GET' || !WORKBENCH_RE.test(req.url || '')) return false;
-  let js = null;
-  // latin1 keeps every byte as it is; the patterns are plain ASCII.
-  try { js = patchPorts(fs.readFileSync(WORKBENCH_JS, 'latin1')); } catch (e) { log('ports patch failed:', e.message); return false; }
-  if (js === null) { log('ports patch skipped: this editor version is different (stopped ports may stay in the Ports view)'); return false; }
-  send(res, 200, Buffer.from(js, 'latin1'), 'text/javascript', { 'cache-control': 'public, max-age=31536000' });
+  let gz;
+  try { gz = await loadWorkbench(); } catch (e) { log('ports patch failed:', e.message); return false; }
+  const headers = { 'cache-control': 'public, max-age=31536000', vary: 'accept-encoding' };
+  if (takesGzip(req)) send(res, 200, gz, 'text/javascript', { ...headers, 'content-encoding': 'gzip' });
+  else send(res, 200, zlib.gunzipSync(gz), 'text/javascript', headers);
   return true;
+}
+
+// The editor encrypts the logins it keeps in the browser (GitHub, …) with a
+// key of which half is kept here. Without it they'd be lost on every reload.
+function mintKey() {
+  const file = path.join(DATA_DIR, 'web-key');
+  try { const k = fs.readFileSync(file); if (k.length === 32) return k; } catch { /* new */ }
+  const k = crypto.randomBytes(32);
+  fs.writeFileSync(file, k, { mode: 0o600 });
+  return k;
 }
 
 // The port from a port subdomain (THUMBCODE_PROXY_DOMAIN), if the request is for one.
@@ -955,6 +998,17 @@ function proxyHttp(req, res, target) {
     if (target.kind === 'dev' && h.location && req.url.startsWith('/proxy/') && h.location.startsWith('/') && !h.location.startsWith('//')) {
       h.location = `/proxy/${target.port}${h.location}`;
     }
+    // The editor sends its files as they are: compress the big text ones.
+    if (target.kind === 'editor' && req.method === 'GET' && up.statusCode === 200 && !enc && takesGzip(req) && /\/static\//.test(target.path) &&
+      /javascript|css|json|svg|wasm/.test(type) && !(Number(h['content-length']) < 4096)) {
+      const out = { ...h, 'content-encoding': 'gzip', vary: 'accept-encoding' };
+      delete out['content-length']; delete out.etag;
+      res.writeHead(200, up.statusMessage, out);
+      const gz = zlib.createGzip({ level: 5 });
+      gz.on('error', () => res.destroy());
+      up.pipe(gz).pipe(res);
+      return;
+    }
     try { res.writeHead(up.statusCode, up.statusMessage, h); } catch (e) {
       // a header Node refuses to forward (some dev servers send invalid ones)
       up.resume();
@@ -1057,8 +1111,8 @@ const server = http.createServer((req, res) => {
     if (req.method === 'GET' && /text\/html/.test(req.headers.accept || '')) return send(res, 503, startingPage(), 'text/html; charset=utf-8');
     return send(res, 503, { error: 'Thumbcode editor is starting' });
   }
-  if (target.kind === 'editor' && serveWorkbench(req, res)) return;
-  proxyHttp(req, res, target);
+  if (url.pathname === '/mint-key' && req.method === 'POST') return send(res, 200, mintKey(), 'application/octet-stream');
+  serveWorkbench(req, res).then((done) => { if (!done) proxyHttp(req, res, target); }).catch(() => res.destroy());
 });
 server.on('upgrade', (req, socket, head) => {
   try { proxyUpgrade(req, socket, head); } catch (e) { log('websocket error:', e.message); socket.destroy(); }

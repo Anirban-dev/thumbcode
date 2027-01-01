@@ -26,7 +26,7 @@ info() { echo "${G}✓${N} $*"; }
 warn() { echo "${Y}!${N} $*"; }
 die()  { echo "${R}✗${N} $*" >&2; exit 1; }
 
-# The Node runtime that ships inside openvscode-server: no system Node needed.
+# The Node runtime that ships with the editor: no system Node needed.
 find_node() {
   local n="$APP/vendor/openvscode-server/node"
   [ -x "$n" ] && { echo "$n"; return; }

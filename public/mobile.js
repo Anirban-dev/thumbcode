@@ -24,9 +24,9 @@
   // installed app (PWA) gets it from <meta name="application-title"> instead:
   // Chrome and Edge ignore the page title of an app with a single window and
   // show "<app name> - <application-title>" in the title bar and taskbar.
-  const NO_FOLDER_TITLE = 'OpenVSCode Server'; // the editor's title when nothing is open
+  const NO_FOLDER_TITLES = ['OpenVSCode Server', 'code-server']; // the editor's title when nothing is open
   function syncTitle() {
-    if (document.title === NO_FOLDER_TITLE) document.title = 'Thumbcode';
+    if (NO_FOLDER_TITLES.includes(document.title)) document.title = 'Thumbcode';
     let m = document.querySelector('meta[name="application-title"]');
     if (!m) { m = document.createElement('meta'); m.name = 'application-title'; document.head.append(m); }
     const t = document.title === 'Thumbcode' ? '' : document.title;
@@ -503,7 +503,7 @@
     const k = (spec.ctrl || spec.meta) && !spec.alt && spec.key.toLowerCase();
     const term = inTerminal(target());
     if (k === 'v' && (term || !spec.shift)) { paste(); return; }
-    if (k === 'c' && (term ? spec.shift || selectedText() : !spec.shift)) { clip('copy'); return; }
+    if (k === 'c' && (term ? spec.shift || sel?.text || selectedText() : !spec.shift)) { clip('copy'); return; }
     if (k === 'x' && !term && !spec.shift) { clip('cut'); return; }
     sendKey(spec);
   }
@@ -608,15 +608,19 @@
     const allow = (e) => e.preventDefault();
     window.addEventListener('beforecopy', allow, true);
     window.addEventListener('copy', give, true);
-    try { document.execCommand('copy'); } finally {
+    try { if (!document.execCommand('copy')) done = false; } catch { done = false; } finally {
       window.removeEventListener('beforecopy', allow, true);
       window.removeEventListener('copy', give, true);
     }
     return done;
   }
 
-  async function clip(kind, el = target()) {
-    const text = selectedText(el);
+  // With text selected by touch (sel), that text is meant, as it was when it was
+  // selected: a program in the terminal may have redrawn or dropped the
+  // selection since, and the clipboard would silently keep the previous copy.
+  async function clip(kind, el = sel ? sel.field : target()) {
+    const text = (sel && sel.field === el && sel.text) || selectedText(el);
+    if (sel) hideSel();
     if (!text) return toast('Nothing selected');
     if (!await writeClipboard(text)) return toast('Could not copy: the browser blocked the clipboard');
     if (kind === 'cut' && !inTerminal(el)) {
@@ -626,7 +630,8 @@
     toast(kind === 'cut' ? 'Cut' : 'Copied');
   }
 
-  async function paste(el = target()) {
+  async function paste(el = sel ? sel.field : target()) {
+    if (sel) hideSel();
     let text;
     try { text = await navigator.clipboard.readText(); } catch { return pasteBox(el); }
     if (text) pasteInto(el, text); else toast('The clipboard has no text');
@@ -822,8 +827,7 @@
     // Menus, dialogs, pickers, other text boxes and webviews are left alone.
     const origFocus = HTMLElement.prototype.focus;
     const NAV = '.part.sidebar, .part.auxiliarybar, .part.activitybar, .part.titlebar, .part.statusbar, .part.banner, .part.editor .title, .part.panel > .composite.title';
-    // (.menubar: VS Code's File/Edit/… menu, at the top of the Files drawer on
-    // phones. A menu only stays open while it has focus, so it gets it; the
+    // (.menubar: VS Code's File/Edit/… menu. A menu only stays open while it has focus, so it gets it; the
     // keyboard comes back once you pick an item or tap away.)
     const KEEP_FOCUS_OUT = '.menubar, .monaco-menu-container, .context-view, .quick-input-widget, .monaco-dialog-box, .notifications-toasts, .notifications-center, .monaco-hover, .find-widget, .rename-box, .webview, iframe';
     // Switching tabs or files swaps the editor's hidden text box, so focus
@@ -1413,7 +1417,7 @@
       g.pts.push(m);
       if (g.pts.length > 30) g.pts.shift();
       g.dx = m.x - g.from.x; g.dy = m.y - g.from.y;
-      if (!g.dragged && Math.hypot(g.dx, g.dy) >= DRAG_PX) { g.dragged = true; clearTimeout(holdTimer); }
+      if (!g.dragged && Math.hypot(g.dx, g.dy) >= DRAG_PX) { g.dragged = true; clearTimeout(holdTimer); if (g.sel) reshowSel(g.sel, g); }
       for (const t of e.changedTouches) {
         const last = g.last.get(t.identifier);
         g.last.set(t.identifier, { x: t.clientX, y: t.clientY });
@@ -1436,7 +1440,7 @@
       // Thumbcode must hear that a removed element's touch is over.
       if (!e.target.isConnected) document.dispatchEvent(new TouchEvent(e.type, { touches: [...e.touches], targetTouches: [...e.targetTouches], changedTouches: [...e.changedTouches], cancelable: true }));
       if (e.touches.length) { g.from = middle(e); return; }
-      g.ended = true;
+      g.ended = true; g.endedAt = e.timeStamp;
       const tau = GLIDE_MS[cfg.scrollGlide] ?? GLIDE_MS.normal;
       if (e.type === 'touchcancel' || !tau || !g.v || e.timeStamp - g.v.t > 150 || g.mode === 'precise' || !g.dragged || g.zoomed || !g.targets.size) return;
       let vx = g.v.x * factor(g), vy = g.v.y * factor(g);
@@ -1462,12 +1466,13 @@
         const mine = scrollTouch;
         if (e.touches.length === 1) holdTimer = setTimeout(() => {
           if (mine.dragged || mine.fingers !== 1) return;
-          mine.held = true; // lifted without moving: selects a word (setupSelect)
+          holdText(mine); // selects the word under the finger (setupSelect)
           if (cfg.scrollPrecise < 1) mine.mode = 'precise';
         }, HOLD_MS);
       } else { g.mode = 'fast'; g.told = false; g.pts = []; }
       scrollTouch.fingers = e.touches.length;
       scrollTouch.from = middle(e);
+      scrollTouch.el ||= e.target;
       for (const t of e.changedTouches) scrollTouch.last.set(t.identifier, { x: t.clientX, y: t.clientY });
       // On the element too: see onMove about removed lines.
       const el = e.target, opts = { passive: true };
@@ -1595,6 +1600,43 @@
     s.end = b ? inView({ x: b.right, y: b.top + b.height / 2, h: b.height }) : null;
   }
 
+  // The editor or terminal text at a touched element, or null.
+  function textAt(el) {
+    if (!(el instanceof Element)) return null;
+    const term = el.closest('.xterm'), root = term || (el.closest('.lines-content') && el.closest('.monaco-editor'));
+    return root ? { kind: term ? 'term' : 'editor', root, field: root.querySelector(term ? '.xterm-helper-textarea' : '.native-edit-context, textarea.inputarea') } : null;
+  }
+
+  // The finger has been held still: selects the word right away, while it's
+  // still down, like everywhere else on a phone.
+  function holdText(g) {
+    if (g.held || g.dragged || g.caught || g.fingers !== 1) return;
+    g.held = true;
+    const at = textAt(g.el);
+    if (!at || !at.root.isConnected) return;
+    buzz();
+    quiet(at.field);
+    const { root } = at, { x, y } = g.from;
+    const s = g.sel = { ...at, start: null, end: null, x, y };
+    if (s.kind === 'editor') { mouseClick(root, x, y, 1); mouseClick(root, x, y, 2); }
+    else if (!termWord(s, x, y)) { mouseClick(root, x, y, 1, termShift(root)); mouseClick(root, x, y, 2, termShift(root)); }
+    showSel(s);
+  }
+
+  // Android sends a right-click in the middle of a long-press. Thumbcode's menu
+  // would open under the finger, with a Copy that has nothing selected yet
+  // (the clipboard keeps its previous text), and close again on lifting.
+  function onLongPressMenu(e) {
+    const g = scrollTouch;
+    if (e === ownMenu || !g || !textAt(e.target)) return;
+    if (e.pointerType ? e.pointerType !== 'touch' : g.ended) return; // a real mouse
+    if (g.ended && e.timeStamp - g.endedAt > 700) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (!g.ended) holdText(g);
+  }
+  let ownMenu = null; // the right-click that ⋯ sends
+
   // A tap or long-press that Thumbcode's touch handling is about to act on.
   // The event goes to every target around the finger, also to the whole panel:
   // it's handled at the first one, by what was really touched.
@@ -1602,30 +1644,18 @@
     if (!g) return;
     const held = g.held && !g.dragged;
     if (g.text) { if (held) swallow(e); return; }
-    const el = e.initialTarget instanceof Element ? e.initialTarget : e.target;
-    const term = el.closest('.xterm'), ed = !term && el.closest('.lines-content') && el.closest('.monaco-editor');
-    if (!term && !ed) return;
+    const at = textAt(e.initialTarget instanceof Element ? e.initialTarget : e.target);
+    if (!at) return;
     g.text = true;
-    const root = term || ed;
-    const field = root.querySelector(term ? '.xterm-helper-textarea' : '.native-edit-context, textarea.inputarea');
-    const x = e.pageX, y = e.pageY;
-    if (held) {
-      swallow(e);
-      buzz();
-      quiet(field);
-      const s = { kind: term ? 'term' : 'editor', root, field, start: null, end: null, x, y };
-      if (term) { if (!termWord(s, x, y)) { mouseClick(root, x, y, 1, termShift(root)); mouseClick(root, x, y, 2, termShift(root)); } }
-      else { mouseClick(root, x, y, 1); mouseClick(root, x, y, 2); }
-      showSel(s);
-      return;
-    }
+    if (held) return swallow(e); // holdText did it
     if (e.type.endsWith('contextmenu')) return;
+    const { root, field } = at;
     // A real tap: the keyboard may come. If the field still has focus but the
     // keyboard was put away, focus has to leave first for it to come back.
     loud();
     if (IS_TOUCH && !cfg.kbLock && field && document.activeElement === field && !keyboardOpen()) field.blur();
-    if (term) field?.focus({ preventScroll: true });
-    else if (e.tapCount === 2) setTimeout(() => showSel({ kind: 'editor', root, field, start: null, end: null, x, y }, true), 60); // double tap: a word
+    if (at.kind === 'term') field?.focus({ preventScroll: true });
+    else if (e.tapCount === 2) setTimeout(() => showSel({ ...at, start: null, end: null, x: e.pageX, y: e.pageY }, true), 60); // double tap: a word
   }
 
   function hideSel() { sel = null; selUi?.remove(); selUi = null; }
@@ -1637,24 +1667,42 @@
       if (s.kind === 'editor') editorEnds(s);
       const any = s.kind === 'editor' ? s.any : !!(s.start || s.end);
       if (!any && onlyIfAny) return hideSel();
+      s.text = any ? selectedText(s.field) : '';
       drawSel(s, any);
     }, 50);
+  }
+  // Scrolling the editor keeps the selection: out of the way while it moves,
+  // and back once the finger is up and the text stands still.
+  function reshowSel(s, g) {
+    hideSel();
+    if (s.kind !== 'editor') return;
+    let last = null;
+    const settle = () => {
+      g ||= scrollTouch;
+      if (sel || !g || scrollTouch !== g || (g.ended && !g.dragged)) return;
+      const now = s.root.querySelector('.view-lines')?.getBoundingClientRect().top;
+      if (g.ended && now === last) { showSel(s, true); return; }
+      last = now;
+      setTimeout(settle, 150);
+    };
+    setTimeout(settle, 0);
   }
   function drawSel(s, any) {
     selUi?.remove();
     const act = (fn) => () => { buzz(); fn(); };
     const button = (label, fn) => keepFocus(h('div', { class: 'tc-selbtn', role: 'button', onclick: act(fn) }, label));
     const bar = h('div', { class: 'tc-selbar' },
-      any ? button('Copy', () => { clip('copy', s.field); hideSel(); }) : null,
-      any && s.kind === 'editor' ? button('Cut', () => { clip('cut', s.field); hideSel(); }) : null,
-      button('Paste', () => { paste(s.field); hideSel(); }),
+      any ? button('Copy', () => { clip('copy', s.field); }) : null,
+      any && s.kind === 'editor' ? button('Cut', () => { clip('cut', s.field); }) : null,
+      button('Paste', () => { paste(s.field); }),
       s.kind === 'editor' ? button('All', () => { sendKey(parseCombo('mod+a'), s.field); showSel(s); }) : null,
-      s.kind === 'editor' ? button('⋯', () => { // Thumbcode's own menu
+      button('⋯', () => { // Thumbcode's own menu
         const p = s.start || s.end || s;
         hideSel();
         const el = document.elementsFromPoint(p.x + 2, p.y).find((e) => s.root.contains(e)) || s.root;
-        el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, view: window, clientX: p.x + 2, clientY: p.y, button: 2 }));
-      }) : null);
+        ownMenu = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, view: window, clientX: p.x + 2, clientY: p.y, button: 2 });
+        el.dispatchEvent(ownMenu);
+      }));
     selUi = h('div', { id: 'tc-sel', class: 'tc-ui' }, bar);
     for (const which of ['start', 'end']) if (any && s[which]) selUi.append(handle(s, which));
     document.body.append(selUi);
@@ -1723,25 +1771,12 @@
       // The terminal takes focus as soon as it's touched, also to scroll or select.
       const term = e.target.closest && e.target.closest('.xterm');
       if (term) quiet(term.querySelector('.xterm-helper-textarea'));
-      const s = sel;
-      hideSel();
-      if (!s || s.kind !== 'editor') return;
-      // Scrolling the editor keeps the selection: show the handles again once
-      // the finger is up and the text stands still.
-      let g = null, last = null;
-      const settle = () => {
-        g ||= scrollTouch;
-        if (sel || !g || scrollTouch !== g || (g.ended && !g.dragged)) return;
-        const now = s.root.querySelector('.view-lines')?.getBoundingClientRect().top;
-        if (g.ended && now === last) { showSel(s, true); return; }
-        last = now;
-        setTimeout(settle, 150);
-      };
-      setTimeout(settle, 0);
+      if (sel) reshowSel(sel);
     }, { capture: true, passive: true });
+    window.addEventListener('contextmenu', onLongPressMenu, true);
     // Typing, or a screen that changes size (keyboard, rotation), moves the text.
-    window.addEventListener('keydown', (e) => { if (sel && !(OWN.has(e) && e.code === 'KeyA')) hideSel(); }, true);
-    window.addEventListener('beforeinput', () => { if (sel) hideSel(); }, true);
+    window.addEventListener('keydown', (e) => { if (sel && !(OWN.has(e) && e.code === 'KeyA') && !(mods.ctrl || mods.meta)) hideSel(); }, true);
+    window.addEventListener('beforeinput', () => { if (sel && !(mods.ctrl || mods.meta)) hideSel(); }, true); // (Ctrl, then C: see clip)
     window.addEventListener('resize', () => { if (sel && !ownResize) { const s = sel; if (s.kind === 'editor') showSel(s, true); else hideSel(); } });
   }
 
@@ -2237,7 +2272,7 @@
       box.append(h('p', {}, `“${p.message}”${p.version ? ` · version ${p.version}` : ''} · pushed ${ago(Date.parse(p.date))} · `,
         link(`https://github.com/${p.repo}/${p.current ? `compare/${p.current}...${p.commit}` : `commits/${p.branch}`}`, 'what\'s new')));
     }
-    box.append(h('p', { class: 'pk-help' }, `Checked ${ago(Math.max(u.checkedAt, p.checkedAt || 0))}. Sources: github.com/gitpod-io/openvscode-server and ${p.blocker ? 'the Thumbcode releases' : `github.com/${p.repo} (${p.branch})`}.`));
+    box.append(h('p', { class: 'pk-help' }, `Checked ${ago(Math.max(u.checkedAt, p.checkedAt || 0))}. Sources: github.com/coder/code-server (the editor) and ${p.blocker ? 'the Thumbcode releases' : `github.com/${p.repo} (${p.branch})`}.`));
     const logBox = h('pre', { class: 'pk-log hidden' });
     const row = h('div', { class: 'pk-row' });
     const check = h('button', { class: 'pk-btn pk-ghost', onclick: async () => { check.disabled = true; check.textContent = 'Checking…'; try { await api('api/update/check', {}); } catch (e) { toast(e.message); } loadUpdates(box); } }, 'Check now');
@@ -2533,10 +2568,10 @@
   function toggleDrawer() { buzz(); setDrawer(sidebarOpen() ? null : 'left'); }
   function toggleAgents() { buzz(); if (isPhone()) setDrawer(auxOpen() ? null : 'right'); else wbCombo('ctrl+alt+b'); }
 
-  // Thumbcode's own application menu (File, Edit, …): its button is tucked away in
-  // the phone layout, so this opens it from the quick-actions sheet.
-  // Thumbcode's application menu (File, Edit, Selection, View, …). In the phone
-  // layout its ≡ button sits at the top of the drawer, so open the drawer first.
+  // The editor's application menu (File, Edit, Selection, View, …), opened from the
+  // quick-actions sheet. On a phone its ≡ button is hidden in the title bar
+  // (mobile.css); older editors have it at the top of the drawer, so that is
+  // opened first.
   async function openAppMenu() {
     const find = () => [...document.querySelectorAll('.monaco-workbench .menubar .menubar-menu-button')].find((e) => e.offsetWidth > 0);
     if (!find() && !sidebarOpen()) { setDrawer('left'); await waitFor(find, 1500); }

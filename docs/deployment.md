@@ -69,7 +69,7 @@ exec setpriv --reuid="$DEV_UID" ... /usr/bin/code-server ...
 
 Notes:
 
-- `thumbcode` and `node` must be on `PATH`. The example adds `~/.local/bin`, where the installer puts both.
+- `thumbcode` must be on `PATH`. The example adds `~/.local/bin`, where the installer puts it. Node is not needed: `thumbcode` uses the one bundled with the editor.
 - Run `./install.sh` once beforehand, as that user. Everything lands on the `~/.local` mount, so it survives container rebuilds.
 - Nothing needs publishing. Port 41739 stays private to the container and is reached through code-server's port proxy.
 - Thumbcode's data (`~/.local/share/thumbcode`) should be on a persistent volume too, or your extensions are lost on rebuild.
@@ -141,14 +141,14 @@ It also has a health check: `GET /__thumbcode/health` → `{"ok":true,"editor":"
 
 **What's inside.** The image holds only what runs, never the docs, `install.sh` or the `thumbcode` command:
 - Thumbcode's runtime files in `/opt/thumbcode`: `server.js`, `package.json`, `scripts/`, `public/`, `settings/`, `thumbcode-extension/`
-- openvscode-server for the image's CPU (version from [THUMBCODE_EDITOR_VERSION](../THUMBCODE_EDITOR_VERSION)), downloaded and patched at build time. It is the editor's already-built release and brings its own Node 22.
+- the editor (VS Code from code-server) for the image's CPU (version from [THUMBCODE_EDITOR_VERSION](../THUMBCODE_EDITOR_VERSION)), downloaded and patched at build time. It is the editor's already-built release and brings its own Node.
 
 **Build it yourself** (no registry needed):
 
 ```bash
 docker build -t thumbcode .                       # slim (the default target)
 docker build --target full -t thumbcode:full .    # full
-# pin Thumbcode: --build-arg THUMBCODE_EDITOR_VERSION=v1.109.5
+# pin the editor: --build-arg THUMBCODE_EDITOR_VERSION=v4.151.0
 ```
 
 In compose, swap `image:` for the commented `build:` line. To add more tools, extend an image:
