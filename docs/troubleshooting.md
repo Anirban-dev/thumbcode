@@ -109,7 +109,11 @@ Thumbcode uses [Open VSX](https://open-vsx.org). Microsoft-only extensions (Pyla
 
 ### Copilot: "The extension 'GitHub.copilot-chat' cannot be installed because it was not found"
 
-That comes from the older editor (1.109), which looks for Copilot on Open VSX, where GitHub doesn't publish it. Since 4.151 the editor has Copilot built in. Update the editor (☰ → **Updates…**, or `thumbcode update-editor`; with Docker, pull the new image) and sign in from the Chat view. If you had installed a Copilot `.vsix` by hand, uninstall it. 32-bit ARM stays on the older editor, so Copilot isn't available there.
+That comes from the older editor (1.109), which looks for Copilot on Open VSX, where GitHub doesn't publish it. Since 4.151 the editor has Copilot built in. Update the editor (☰ → **Updates…**, or `thumbcode update-editor`) and sign in from the Chat view. If you had installed a Copilot `.vsix` by hand, uninstall it. 32-bit ARM stays on the older editor, so Copilot isn't available there.
+
+### "The editor could not be downloaded"
+
+On the first start of a Docker container, or after an update that needs a newer editor, Thumbcode downloads the editor from github.com. Without a connection it keeps trying every 20 seconds, or keeps using the editor it has. Check the container's network and the log lines starting with `[update]`.
 
 ### The import prompt never appeared, or I skipped it
 

@@ -141,14 +141,16 @@ It also has a health check: `GET /__thumbcode/health` → `{"ok":true,"editor":"
 
 **What's inside.** The image holds only what runs, never the docs, `install.sh` or the `thumbcode` command:
 - Thumbcode's runtime files in `/opt/thumbcode`: `server.js`, `package.json`, `scripts/`, `public/`, `settings/`, `thumbcode-extension/`
-- the editor (VS Code from code-server) for the image's CPU (version from [THUMBCODE_EDITOR_VERSION](../THUMBCODE_EDITOR_VERSION)), downloaded and patched at build time. It is the editor's already-built release and brings its own Node.
+- Node, to start Thumbcode with
+
+The editor is not in the image. It is downloaded into the data volume on the first start (about 200 MB from GitHub, 580 MB unpacked), so there is one copy and it can be updated from the UI. See [where the editor is](configuration.md#where-the-editor-is).
 
 **Build it yourself** (no registry needed):
 
 ```bash
 docker build -t thumbcode .                       # slim (the default target)
 docker build --target full -t thumbcode:full .    # full
-# pin the editor: --build-arg THUMBCODE_EDITOR_VERSION=v4.151.0
+# pin the editor: run it with -e THUMBCODE_EDITOR_VERSION=v4.151.0
 ```
 
 In compose, swap `image:` for the commented `build:` line. To add more tools, extend an image:
@@ -161,13 +163,13 @@ RUN apt-get update && apt-get install -y golang && rm -rf /var/lib/apt/lists/*
 ```
 
 **Updating.**
-- **How:** pull the new image and recreate the container. Your settings and extensions are on the volume, so they stay.
+- **How:** pull the new image and recreate the container. Your settings, extensions and the editor are on the volume, so they stay.
 
   ```bash
   docker compose pull && docker compose up -d       # with deploy/docker-compose.yml
   # or: docker pull ghcr.io/anirban-dev/thumbcode && docker rm -f thumbcode && docker run … (as above)
   ```
-- **What the UI does:** ☰ → **Updates…** can install the newest push of Thumbcode itself into the data volume ([how](configuration.md#updates-from-pushes)). The editor and releases come with the image, which is read-only for the app: for those the UI says when one is out and shows this command.
+- **What the UI does:** ☰ → **Updates…** can update the editor and install the newest push of Thumbcode itself, both into the data volume ([how](configuration.md#updates-from-pushes)). Releases come with the image: for those the UI says when one is out and shows this command.
 - **Pin a version** (`:1.2.3`) if you want to choose when to update.
 - **Extensions** update themselves as usual.
 

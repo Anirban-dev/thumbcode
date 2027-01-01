@@ -29,6 +29,7 @@ const { spawn } = require('child_process');
 const { patchWebview } = require('./scripts/patch-webview');
 const { patchPorts } = require('./scripts/patch-ports');
 const importer = require('./scripts/import-data');
+const editorStore = require('./scripts/editor-store');
 const appUpdate = require('./scripts/app-update');
 
 /* ------------------------------------------------------------------ */
@@ -90,8 +91,10 @@ const PROXY_DOMAINS = (process.env.THUMBCODE_PROXY_DOMAIN || '').split(',').map(
 const PROXY_DOMAIN_RES = PROXY_DOMAINS.map((d) => new RegExp('^' + d.split('{{port}}').map((part) => part
   .split('{{host}}').map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.+')).join('(\\d{1,5})') + '$', 'i'));
 
-const EDITOR_DIR = path.join(BASE_DIR, 'vendor', 'openvscode-server');
-const EDITOR_BIN = path.join(EDITOR_DIR, 'bin', 'openvscode-server');
+// The editor: in the app's folder, or in the data folder when that one is
+// read-only (Docker). useEditor() selects it; see scripts/editor-store.js.
+const store = editorStore({ base: BASE_DIR, dataDir: DATA_DIR, trial: !!process.env.THUMBCODE_TRIAL });
+let EDITOR_DIR = '', EDITOR_BIN = '', WORKBENCH_JS = '';
 const SERVER_DATA_DIR = path.join(DATA_DIR, 'editor');
 const EXTENSIONS_DIR = path.join(DATA_DIR, 'extensions');
 const STATE_FILE = path.join(DATA_DIR, 'state.json');
@@ -121,6 +124,23 @@ try {
 } catch { /* keep the old folder; the editor starts with fresh data */ }
 
 let state = (() => { try { return JSON.parse(fs.readFileSync(STATE_FILE, 'utf8')); } catch { return {}; } })();
+// The editor version this Thumbcode was tested with: the least it runs on. So
+// an update of Thumbcode also brings a newer editor when it needs one.
+// THUMBCODE_EDITOR_VERSION (env) pins another one. 32-bit ARM has no build of
+// it and keeps the one it has (see scripts/fetch-editor.sh).
+const PINNED = process.env.THUMBCODE_EDITOR_VERSION || '';
+const WANTED = PINNED || (() => {
+  if (process.arch === 'arm') return '';
+  try { return fs.readFileSync(path.join(__dirname, 'THUMBCODE_EDITOR_VERSION'), 'utf8').trim(); } catch { return ''; }
+})();
+function useEditor() {
+  const e = store.pick({ exact: PINNED, skip: state.badEditor });
+  EDITOR_DIR = e.dir;
+  EDITOR_BIN = editorStore.binIn(e.dir);
+  WORKBENCH_JS = path.join(e.dir, 'out', 'vs', 'code', 'browser', 'workbench', 'workbench.js');
+  return e;
+}
+useEditor();
 const saveState = () => {
   try { fs.writeFileSync(STATE_FILE, JSON.stringify(state, null, 2) + '\n', { mode: 0o600 }); } catch (e) { log('could not save state:', e.message); }
 };
@@ -180,15 +200,15 @@ function installBuiltinExtension() {
     const same = (f) => { try { return fs.readFileSync(path.join(src, f)).equals(fs.readFileSync(path.join(dst, f))); } catch { return false; } };
     if (fs.readdirSync(src).every(same)) return;
     fs.rmSync(dst, { recursive: true, force: true });
-    fs.cpSync(src, dst, { recursive: true });
+    // (not cpSync: it also copies the modes, and files of a read-only install
+    // could then never be replaced or deleted)
+    fs.mkdirSync(dst);
+    for (const f of fs.readdirSync(src)) fs.writeFileSync(path.join(dst, f), fs.readFileSync(path.join(src, f)));
   } catch (e) { log('could not install the Thumbcode extension:', e.message); }
 }
 
 async function startEditor() {
-  if (!fs.existsSync(EDITOR_BIN)) {
-    console.error('\nThumbcode editor not installed. Run:  ./install.sh  (or: npm run setup)\n');
-    process.exit(1);
-  }
+  useEditor();
   if (!process.env.THUMBCODE_TRIAL) installBuiltinExtension(); // (a trial must not touch the shared editor)
   runningVersion = editorVersionOnDisk();
   swVersionCache = null; // re-read from this Thumbcode
@@ -230,14 +250,21 @@ async function startEditor() {
     if (stopping) return;
     const delay = Math.min(30_000, 1000 * 2 ** Math.min(restarts++, 5));
     log(`Thumbcode editor exited (${sig || code}); restarting in ${delay / 1000}s`);
+    // A newly downloaded editor that never came up: back to the one before it.
+    if (!me.wasReady && restarts >= 3 && !store.inPlace && !process.env.THUMBCODE_TRIAL && !state.badEditor && store.pick({ skip: me.version }).version) {
+      log(`Editor ${me.version} does not start; going back to the previous one`);
+      state.badEditor = me.version; saveState(); restarts = 0;
+    }
     setTimeout(startEditor, delay);
   });
 
   const me = child;
+  me.version = runningVersion;
   if (await waitReady(editorPort)) {
     if (child !== me) return; // it already exited and was restarted
-    editorReady = true;
+    editorReady = me.wasReady = true;
     restarts = 0;
+    if (!process.env.THUMBCODE_TRIAL && !downloading) try { store.prune(EDITOR_DIR); } catch (e) { log('could not delete an old editor:', e.message); }
     log(`Thumbcode editor ready (internal 127.0.0.1:${editorPort})`);
     loadWorkbench().catch(() => {}); // ready before the first page asks
     if (!bannerShown) { bannerShown = true; printBanner(); }
@@ -257,7 +284,7 @@ function editorVersionOnDisk() {
 }
 setInterval(() => {
   if (!child || stopping || (updateJob && updateJob.running)) return;
-  const now = editorVersionOnDisk();
+  const now = store.inPlace ? editorVersionOnDisk() : store.pick({ exact: PINNED, skip: state.badEditor }).version;
   if (runningVersion && now && now !== runningVersion) {
     log(`The editor was updated (${runningVersion} → ${now}); restarting it`);
     runningVersion = now;
@@ -380,11 +407,13 @@ const proxyTemplate = () => (PROXY_DOMAINS[0] && !PROXY_DOMAINS[0].includes('{{h
 function startingPage() {
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="refresh" content="2">
-<title>Thumbcode — starting</title>
+<title>Thumbcode: starting</title>
 <style>html,body{height:100%;margin:0}body{display:flex;align-items:center;justify-content:center;
 background:#1e1e1e;color:#ddd;font:16px system-ui,-apple-system,Roboto,sans-serif;text-align:center}
 b{font-size:22px}p{opacity:.7}</style></head>
-<body><div><b>Starting Thumbcode…</b><p>This page reloads by itself.</p></div></body></html>`;
+<body><div>${downloading ? `<b>Downloading the editor (${downloading})…</b><p>About 200 MB, only this once. This page reloads by itself.</p>`
+    : noEditor ? '<b>The editor could not be downloaded</b><p>Thumbcode needs to reach github.com once. It keeps trying; this page reloads by itself.</p>'
+      : '<b>Starting Thumbcode…</b><p>This page reloads by itself.</p>'}</div></body></html>`;
 }
 
 /* ------------------------------------------------------------------ */
@@ -469,7 +498,7 @@ function uninstallFiles(purge) {
   if (inside(cmd, info.app)) rm(cmd);
 
   for (const d of [info.app + '.new', info.app + '.old', info.app]) if (fs.existsSync(d)) rm(d);
-  if (purge) { if (fs.existsSync(DATA_DIR)) rm(DATA_DIR); } else for (const f of ['thumbcode.pid', 'app']) fs.rmSync(path.join(DATA_DIR, f), { recursive: true, force: true });
+  if (purge) { if (fs.existsSync(DATA_DIR)) rm(DATA_DIR); } else for (const f of ['thumbcode.pid', 'app', 'engine']) fs.rmSync(path.join(DATA_DIR, f), { recursive: true, force: true });
   return { removed, kept: purge ? null : DATA_DIR };
 }
 
@@ -504,7 +533,7 @@ async function handleApi(req, res, sub) {
     return;
   }
   if (sub === 'health') {
-    return send(res, editorReady ? 200 : 503, { ok: editorReady, editor: editorReady ? 'ready' : 'starting', version: runningVersion, app: RUNNING_COMMIT });
+    return send(res, editorReady ? 200 : 503, { ok: editorReady, editor: editorReady ? 'ready' : downloading ? 'downloading' : 'starting', version: runningVersion, app: RUNNING_COMMIT });
   }
 
   // Link that opens the import dialog (PCs have no ☰ menu).
@@ -554,8 +583,10 @@ async function handleApi(req, res, sub) {
         updateFromPush(body.target);
         return send(res, 202, updateInfo());
       }
-      if (updateBlocker()) return send(res, 409, { error: 'update with ' + updateBlocker() });
-      if (body.target === 'thumbcode') updateApp(); else updateEditor();
+      if (body.target === 'thumbcode') {
+        if (releaseBlocker()) return send(res, 409, { error: 'update with ' + releaseBlocker() });
+        updateApp();
+      } else updateEditor();
       return send(res, 202, updateInfo());
     }
     if (sub === 'api/import' && req.method === 'GET') {
@@ -610,7 +641,6 @@ async function handleApi(req, res, sub) {
 // the switch in Mobile Settings) updates the editor whenever Thumbcode starts,
 // before the editor opens, so no session is interrupted.
 const UPDATE_CHECK = process.env.THUMBCODE_UPDATE_CHECK !== '0';
-const PINNED = process.env.THUMBCODE_EDITOR_VERSION || '';
 const autoUpdateOn = () => (process.env.THUMBCODE_AUTO_UPDATE ? process.env.THUMBCODE_AUTO_UPDATE === '1' : !!state.autoUpdate);
 let updateJob = null;
 const saved = state.update || {};
@@ -622,12 +652,7 @@ const THUMBCODE_GITHUB = process.env.THUMBCODE_GITHUB || 'Anirban-dev/thumbcode'
 // (see scripts/fetch-editor.sh).
 const EDITOR_REPO = process.arch === 'arm' ? 'gitpod-io/openvscode-server' : 'coder/code-server';
 
-const plainVersion = (v) => String(v || '').replace(/^openvscode-server-/, '').replace(/^v/, '');
-function newer(a, b) { // is a newer than b?
-  const pa = plainVersion(a).split('.').map(Number), pb = plainVersion(b).split('.').map(Number);
-  for (let i = 0; i < 3; i++) if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) > (pb[i] || 0);
-  return false;
-}
+const { newer, plain: plainVersion } = editorStore;
 
 async function latestRelease(repo) {
   const r = await fetch(`https://api.github.com/repos/${repo}/releases/latest`, {
@@ -714,13 +739,14 @@ async function restartSelf() {
   process.execve(process.execPath, [process.execPath, ...process.execArgv, ...process.argv.slice(1)], process.env);
 }
 
-// Can this process replace the editor folder? Not in the Docker image (it
-// runs as an unprivileged user; updates come with a new image) or in a
-// read-only install. Then the UI says how to update instead of offering it.
-function updateBlocker() {
+// Can this process replace the installed Thumbcode with a new release? Not in
+// the Docker image (releases come with a new image) or in a read-only install.
+// Then the UI says how instead of offering it. (Pushes and the editor go to the
+// data folder there, so those always work.)
+function releaseBlocker() {
   if (process.env.THUMBCODE_UPDATE_VIA) return process.env.THUMBCODE_UPDATE_VIA;
-  try { fs.accessSync(EDITOR_DIR, fs.constants.W_OK); fs.accessSync(path.dirname(EDITOR_DIR), fs.constants.W_OK); return ''; }
-  catch { return `make ${path.dirname(EDITOR_DIR)} writable for this user, or update as its owner`; }
+  try { fs.accessSync(BASE_DIR, fs.constants.W_OK); fs.accessSync(path.dirname(BASE_DIR), fs.constants.W_OK); return ''; }
+  catch { return `make ${BASE_DIR} writable for this user, or update as its owner`; }
 }
 
 function updateInfo() {
@@ -729,7 +755,7 @@ function updateInfo() {
   return {
     current, latest: updateCheck.latest, checkedAt: updateCheck.checkedAt, error: updateCheck.error,
     available: !PINNED && !!updateCheck.latest && newer(updateCheck.latest, current),
-    pinned: PINNED, autoUpdate: autoUpdateOn(), updateVia: updateBlocker(), autoUpdateFromEnv: !!process.env.THUMBCODE_AUTO_UPDATE, checks: UPDATE_CHECK,
+    pinned: PINNED, autoUpdate: autoUpdateOn(), releaseVia: releaseBlocker(), autoUpdateFromEnv: !!process.env.THUMBCODE_AUTO_UPDATE, checks: UPDATE_CHECK,
     installed: info.installed, appVersion: info.version,
     appLatest: updateCheck.appLatest, appUrl: updateCheck.appUrl,
     appAvailable: !!updateCheck.appLatest && newer(updateCheck.appLatest, info.version),
@@ -752,18 +778,64 @@ function runJob(target, cmd, args, opts = {}) {
   });
 }
 
-// Downloads into a staging folder, patches it, swaps it in, then restarts
-// the editor on it. Open tabs reconnect and offer a reload.
+// Downloads an editor version: into a staging folder, patched, then moved to
+// its place. Resolves to whether it worked.
+let downloading = '', noEditor = false; // (shown on the starting page)
+async function downloadEditor(version) {
+  downloading = plainVersion(version);
+  fs.mkdirSync(path.dirname(store.target(version)), { recursive: true });
+  const ok = await runJob('editor', 'bash', [path.join(__dirname, 'scripts', 'fetch-editor.sh'), store.target(version)],
+    { env: { ...process.env, THUMBCODE_EDITOR_VERSION: 'v' + plainVersion(version) } });
+  downloading = '';
+  if (ok && state.badEditor) { delete state.badEditor; saveState(); } // asked for again: give it another try
+  return ok;
+}
+
+// The newest editor, now. Then the editor restarts on it; open tabs reconnect
+// and offer a reload.
 async function updateEditor() {
+  const job = updateJob = { target: 'editor', running: true, ok: false, log: ['Checking for the newest editor…'] };
+  await checkUpdate();
   const before = editorVersionOnDisk();
-  const ok = await runJob('editor', 'bash', [path.join(__dirname, 'scripts', 'fetch-editor.sh'), EDITOR_DIR]);
-  const now = editorVersionOnDisk();
-  if (ok && now !== before) {
-    updateJob.log.push(`Restarting the editor on ${now}…`);
-    runningVersion = now; restarts = 0;
+  if (!updateCheck.latest || !newer(updateCheck.latest, before)) {
+    job.log.push(updateCheck.latest ? 'Already up to date.' : 'Could not check: ' + updateCheck.error);
+    job.ok = !!updateCheck.latest; job.running = false;
+    return;
+  }
+  if (await downloadEditor(updateCheck.latest)) {
+    const { version } = useEditor();
+    updateJob.log.push(`Restarting the editor on ${version}…`);
+    runningVersion = version; restarts = 0;
     killEditor('SIGTERM'); // the exit handler starts the new one
   }
-  await checkUpdate();
+}
+
+// Before the editor starts: get the version this Thumbcode needs, if it isn't
+// there, and the newest one with automatic updates on. Without a connection an
+// editor that is there is used; with none at all, this keeps trying.
+async function prepareEditor() {
+  for (;;) {
+    const have = useEditor().version;
+    let want = PINNED ? (plainVersion(PINNED) !== plainVersion(have) ? PINNED : '')
+      : !have || newer(WANTED, have) ? WANTED : '';
+    if (want && !PINNED && have && state.badEditor && plainVersion(state.badEditor) === plainVersion(want)) want = '';
+    if (!PINNED && (autoUpdateOn() || (!have && !want))) {
+      log('checking for a newer editor…');
+      await checkUpdate();
+      if (updateCheck.latest && newer(updateCheck.latest, want || have) && plainVersion(state.badEditor) !== updateCheck.latest) want = updateCheck.latest;
+    }
+    if (!want && have) return;
+    if (want) {
+      log(`getting editor ${plainVersion(want)}${have ? ` (have ${plainVersion(have)})` : ''}…`);
+      const ok = await downloadEditor(want);
+      updateJob = null;
+      noEditor = !ok && !have;
+      if (ok || have) return;
+    }
+    noEditor = true;
+    log('no editor yet; trying again in 20 seconds');
+    await new Promise((r) => setTimeout(r, 20_000));
+  }
 }
 
 // An installed copy re-runs its installer (`thumbcode update`), which stops
@@ -782,7 +854,7 @@ function updateApp() {
   updateJob = { target: 'thumbcode', running: true, ok: false, log: [`Updating Thumbcode (log: ${logFile}). It restarts by itself; this page reconnects.`] };
 }
 
-if (require.main === module && !process.argv.some((a) => a === '--import' || a === '--uninstall') && UPDATE_CHECK) {
+if (require.main === module && !process.argv.some((a) => a === '--import' || a === '--uninstall' || a === '--update-editor') && UPDATE_CHECK) {
   const due = () => Date.now() - updateCheck.checkedAt > 24 * 3600_000;
   setTimeout(() => { if (due()) checkUpdate(); }, 60_000).unref();
   setInterval(() => { if (due()) checkUpdate(); }, 3600_000).unref();
@@ -836,7 +908,6 @@ const WEBVIEW_ALIAS = /^\/__webview-\d+(\/[^?#]*\/webview\/browser\/pre\/.*)$/;
 // ?thumbcode=<N>: browsers keep this file for a year, so bump WORKBENCH_PATCH
 // when that patch changes. Returns false to serve the editor's own file.
 const WORKBENCH_PATCH = 2;
-const WORKBENCH_JS = path.join(EDITOR_DIR, 'out', 'vs', 'code', 'browser', 'workbench', 'workbench.js');
 const WORKBENCH_RE = /^\/[^?#]*\/out\/vs\/code\/browser\/workbench\/workbench\.js\?thumbcode=\d+$/;
 // It is big (26 MB), so it's compressed, once per editor version.
 let workbench = null; // { key, ready: a promise of the gzipped script }
@@ -1171,13 +1242,8 @@ async function main() {
     log(`data: ${DATA_DIR}`);
     if (PROXY_DOMAINS.length) log(`port subdomains: ${PROXY_DOMAINS.join(', ')}`);
   });
-  if (autoUpdateOn() && !PINNED && !updateBlocker()) {
-    // Before the editor opens; if GitHub can't be reached, the current version is kept.
-    log('auto-update: checking for a newer editor…');
-    await runJob('editor', 'bash', [path.join(__dirname, 'scripts', 'fetch-editor.sh'), EDITOR_DIR]);
-    updateJob = null;
-    checkUpdate();
-  }
+  // (a trial must not change the shared editor: it runs on the one in use)
+  if (!process.env.THUMBCODE_TRIAL) await prepareEditor();
   await startEditor();
 }
 
@@ -1211,6 +1277,13 @@ if (require.main === module) {
       if (kept) console.log('  kept your settings & extensions in ' + kept);
       console.log('Thumbcode is uninstalled.');
     } catch (e) { console.error('Thumbcode: ' + e.message); process.exit(1); }
+  } else if (process.argv.includes('--update-editor')) {
+    // thumbcode update-editor, for an editor in the data folder
+    checkUpdate().then(async () => {
+      if (!updateCheck.latest) throw new Error('could not check: ' + updateCheck.error);
+      if (!newer(updateCheck.latest, useEditor().version)) return console.log(`The editor is up to date (${updateCheck.latest}).`);
+      if (!await downloadEditor(updateCheck.latest)) process.exitCode = 1;
+    }).catch((e) => { console.error('Thumbcode: ' + e.message); process.exitCode = 1; });
   } else main();
 }
 

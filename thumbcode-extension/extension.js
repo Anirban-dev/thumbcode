@@ -90,9 +90,9 @@ async function runImport(output) {
 
 async function checkForUpdates(output) {
   const u = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: 'Thumbcode: checking for updates…' }, () => api('api/update/check', {}));
-  const pcNote = u.appAvailable ? ` Thumbcode ${u.appLatest} is out (you have ${u.appVersion}).` : '';
+  const pcNote = u.appAvailable ? ` Thumbcode ${u.appLatest} is out (you have ${u.appVersion})${u.releaseVia ? `; it comes with ${u.releaseVia}` : ''}.` : '';
   const push = u.push || {};
-  if (push.available || (u.updateVia && push.current)) {
+  if (push.available || (u.releaseVia && push.current && !u.available)) {
     const UPDATE = 'Update Thumbcode', BACK = 'Back to the Installed Version';
     const act = await vscode.window.showInformationMessage(
       push.available ? `A Thumbcode update is on GitHub: “${push.message}”. Updating restarts Thumbcode; terminals restart.` : `Thumbcode ${u.appVersion} (${push.current.slice(0, 7)}) is up to date.`,
@@ -100,16 +100,10 @@ async function checkForUpdates(output) {
     if (act) await runUpdate(act === UPDATE ? 'push' : 'installed', output);
     return;
   }
-  if (u.updateVia) {
-    vscode.window.showInformationMessage((u.available
-      ? `Thumbcode editor ${u.latest} is available (you have ${u.current}).`
-      : `Thumbcode editor ${u.current} is up to date.`) + pcNote + ` Updates come with ${u.updateVia}.`);
-    return;
-  }
   const items = [];
-  if (u.installed && u.appAvailable) items.push(`Update Thumbcode to ${u.appLatest}`);
+  if (u.installed && u.appAvailable && !u.releaseVia) items.push(`Update Thumbcode to ${u.appLatest}`);
   if (u.available) items.push(`Update Thumbcode editor to ${u.latest}`);
-  if (u.installed && !u.appAvailable) items.push('Reinstall Thumbcode');
+  if (u.installed && !u.appAvailable && !u.releaseVia) items.push('Reinstall Thumbcode');
   items.push(u.autoUpdate ? 'Turn Off Automatic Updates' : 'Update Automatically on Start');
   const msg = (u.pinned ? `Thumbcode editor ${u.current} is pinned (THUMBCODE_EDITOR_VERSION).`
     : u.available ? `Thumbcode editor ${u.latest} is available (you have ${u.current}). Updating restarts Thumbcode; terminals restart.`

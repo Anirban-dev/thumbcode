@@ -9,7 +9,7 @@ Every running Thumbcode compares its files with the newest commit on `main` ever
 - **Never push something half-finished to `main`.** Use a branch for that.
 - **Only commit or push when the user says so.** Finish the change, say what is ready, and wait.
 - **The first line of the last commit message is shown in the app** as the description of the update. Write it for a user: "Fix the keyboard closing in the terminal", not "fix stuff" or "wip".
-- An update is offered only if it changes `server.js`, `package.json`, `public/`, `settings/`, `scripts/` or `thumbcode-extension/` (`APP_PATHS` in `scripts/app-update.js`). A new top-level file the app needs must be added there, to `FILES=` in `install.sh`, and to the `COPY` lines in the `Dockerfile`.
+- An update is offered only if it changes `server.js`, `package.json`, `public/`, `settings/`, `scripts/`, `thumbcode-extension/` or `THUMBCODE_EDITOR_VERSION` (`APP_PATHS` in `scripts/app-update.js`). A new top-level file the app needs must be added there, to `FILES=` in `install.sh`, and to the `COPY` lines in the `Dockerfile`.
 
 ## Bump the version with every app change
 
@@ -22,11 +22,11 @@ The version is `"version"` in `package.json` (X.Y.Z); the app shows it next to t
 | Users must do something (a setting renamed, data moved) | X | 1.2.0 → 2.0.0 |
 | Docs, CI or Dockerfile only | none | |
 
-`THUMBCODE_EDITOR_VERSION` is a different thing: the bundled editor (a code-server release, `v4.x.y`). Change it only to ship another editor.
+`THUMBCODE_EDITOR_VERSION` is a different thing: the bundled editor (a code-server release, `v4.x.y`). Change it only to ship another editor: running copies with an older one download it with the push, so test with it first.
 
 ## What a push can't deliver
 
-- **The bundled editor**, and in Docker images also **`thumbcode-extension/`** and the webview patch: those need a new image or release. Tell the user when a change needs one.
+- **The webview patch for an editor that is already installed** where the app's folder is read-only and has its own editor: that needs a new image. Tell the user when a change needs one.
 - **The part that starts updates:** the top of `server.js` (up to `PUSHED`) and `current()` in `scripts/app-update.js` run from the *installed* copy, which may be older than the push. Keep these working with each other across versions: the `<data>/app/current.json` fields, `THUMBCODE_BASE_DIR`, `THUMBCODE_TRIAL`, and the `/__thumbcode/health` answer.
 
 ## Before saying it is ready

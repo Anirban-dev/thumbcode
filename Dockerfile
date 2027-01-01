@@ -33,17 +33,15 @@ COPY public ./public
 COPY settings ./settings
 COPY thumbcode-extension ./thumbcode-extension
 
-# Downloads the editor for the image's CPU (x64/arm64; armhf gets an older one):
-# the version in THUMBCODE_EDITOR_VERSION, or --build-arg THUMBCODE_EDITOR_VERSION=v4.x.y
+# Only the Node that Thumbcode starts with, from the editor's download. The
+# editor itself goes into the data volume on the first start, once: there it can
+# be updated from the UI, and there's no second copy in the image.
 # CI passes a GitHub token as a build secret (never stored in the image) so
 # the GitHub API lookup isn't rate-limited; local builds work without it.
 ARG THUMBCODE_EDITOR_VERSION=
 RUN --mount=type=secret,id=github_token \
     GITHUB_TOKEN="$(cat /run/secrets/github_token 2>/dev/null || true)" \
-    THUMBCODE_EDITOR_VERSION="${THUMBCODE_EDITOR_VERSION:-$(cat THUMBCODE_EDITOR_VERSION)}" bash scripts/fetch-editor.sh \
- && cp -r thumbcode-extension vendor/openvscode-server/extensions/thumbcode
-# (The app runs as "node" and can't write here, so the built-in extension is
-# put in place now. Updates come from a new image, not from the UI.)
+    THUMBCODE_EDITOR_VERSION="${THUMBCODE_EDITOR_VERSION:-$(cat THUMBCODE_EDITOR_VERSION)}" bash scripts/fetch-editor.sh --node-only
 
 # The "node" user. Its uid/gid can be changed when the container starts with
 # -e PUID=... -e PGID=... (see scripts/docker-entrypoint.sh), so one prebuilt
@@ -63,7 +61,7 @@ ENV THUMBCODE_HOST=0.0.0.0 \
 VOLUME ["/home/node/.thumbcode", "/workspace"]
 EXPOSE 41739
 
-HEALTHCHECK --interval=30s --timeout=5s --start-period=30s \
+HEALTHCHECK --interval=30s --timeout=5s --start-period=5m \
   CMD curl -fsS http://127.0.0.1:41739/__thumbcode/health || exit 1
 
 # tini reaps the processes editor terminals leave behind; the entrypoint

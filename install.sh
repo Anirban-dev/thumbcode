@@ -26,6 +26,9 @@
 #   THUMBCODE_BRANCH   branch to install when git is missing (default: main)
 #   THUMBCODE_PREFIX   install prefix (default ~/.local)
 #   THUMBCODE_NO_START=1  don't start it after installing
+#   THUMBCODE_NO_EDITOR=1  for container images: leave the editor out; Thumbcode
+#                   downloads it into its data folder on the first start, where
+#                   it can also update it
 set -euo pipefail
 
 NO_START="${THUMBCODE_NO_START:-0}"
@@ -34,7 +37,7 @@ for a in "$@"; do
     --no-start) NO_START=1 ;;
     --uninstall|uninstall)
       exec "${THUMBCODE_PREFIX:-$HOME/.local}/bin/thumbcode" uninstall ;;
-    -h|--help) sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,34p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "unknown option: $a (try --help)"; exit 1 ;;
   esac
 done
@@ -90,7 +93,7 @@ rm -rf "$STAGE"; mkdir -p "$STAGE"
 cleanup() { [ -d "$STAGE/vendor" ] && [ -d "$APP" ] && [ ! -d "$APP/vendor" ] && mv "$STAGE/vendor" "$APP/vendor"; rm -rf "$STAGE" "$STAGE.git" "$STAGE.tgz"; }
 trap 'cleanup; echo "  ${R}✗${N} install failed — nothing was changed" >&2' ERR
 # Top-level paths an installed copy has (scripts/build-dist.sh reads this line too).
-FILES="server.js package.json install.sh bin public settings scripts docs deploy Dockerfile .dockerignore thumbcode.service README.md LICENSE llms.txt thumbcode-extension"
+FILES="server.js package.json THUMBCODE_EDITOR_VERSION install.sh bin public settings scripts docs deploy Dockerfile .dockerignore thumbcode.service README.md LICENSE llms.txt thumbcode-extension"
 # The release bundle: everything, editor included, for this CPU.
 if [ "$SRC" = release ]; then
   if [ -n "${THUMBCODE_VERSION:-}" ]; then url="https://github.com/$THUMBCODE_GITHUB/releases/download/v${THUMBCODE_VERSION#v}/thumbcode-linux-$ARCH.tar.gz"
@@ -138,7 +141,9 @@ chmod +x "$STAGE/bin/thumbcode" "$STAGE/install.sh" "$STAGE/scripts/"*.sh 2>/dev
 step "Thumbcode editor (with its own Node runtime)"
 ver_of() { sed 's/^v//' "$1/.thumbcode-version" 2>/dev/null || true; }
 newer() { [ -n "$1" ] && [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -1)" = "$1" ]; }
-if [ -d "$STAGE/vendor/openvscode-server" ]; then
+if [ "${THUMBCODE_NO_EDITOR:-0}" = 1 ]; then
+  bash "$STAGE/scripts/fetch-editor.sh" "$STAGE/vendor/openvscode-server" --node-only | sed 's/^/  /'
+elif [ -d "$STAGE/vendor/openvscode-server" ]; then
   # A bundle brings its editor; keep the installed one only if it's newer
   # (updated from the UI since), so an update never downgrades the editor.
   have="$(ver_of "$APP/vendor/openvscode-server")" got="$(ver_of "$STAGE/vendor/openvscode-server")"

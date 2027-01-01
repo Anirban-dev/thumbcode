@@ -65,6 +65,7 @@ Then use `mykey` in a row via ☰ → Mobile Settings.
 | `thumbcode-extension/` | Built-in Thumbcode extension (plain JS, no build): Command Palette commands (`Thumbcode: Import…`, `Thumbcode: Check for Updates…`) and the Markdown same-tab preview button (setting `thumbcode.markdownPreviewInSameTab`, on by default; off restores the editor's side preview). It calls `/__thumbcode/api/*` at `THUMBCODE_INTERNAL_URL`. `server.js` (`installBuiltinExtension`) copies it into `vendor/openvscode-server/extensions/thumbcode` on every start. |
 | `scripts/patch-webview.js` | Idempotent patch of Thumbcode's webview page: same-host frames, classic service worker, CSP hash |
 | `scripts/patch-ports.js` | Patch of the editor's `workbench.js`, applied by `serveWorkbench()` on the way to the browser: stopped ports leave the Ports view, and Thumbcode's port addresses win over code-server's |
+| `scripts/editor-store.js` | Where the editor is (app folder or data folder) and which version runs |
 | `scripts/fetch-editor.sh` | Downloads the editor for this CPU: code-server's VS Code and Node, laid out as `vendor/openvscode-server`; Gitpod's openvscode-server for 32-bit ARM and `v1.*` versions |
 | `scripts/dev.js` | `npm run dev` runner |
 | `scripts/docker-entrypoint.sh`, `Dockerfile`, `deploy/` | Container |

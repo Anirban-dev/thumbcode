@@ -6,6 +6,9 @@
 # else needs to be installed. Needs only bash, curl/wget, tar.
 #
 #   scripts/fetch-editor.sh [dest] [--force]
+#   scripts/fetch-editor.sh [dest] --node-only   # only its Node, to start Thumbcode with:
+#       for images and read-only installs, where the editor itself is downloaded
+#       into the data folder on the first start (scripts/editor-store.js)
 #   THUMBCODE_EDITOR_VERSION=v4.151.0 scripts/fetch-editor.sh     # pin a version
 #   THUMBCODE_ARCH=arm64 scripts/fetch-editor.sh dest               # another CPU (release builds)
 # Release builds and Docker images use the version in THUMBCODE_EDITOR_VERSION.
@@ -17,9 +20,15 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-DEST="" FORCE=0
-for a in "$@"; do case "$a" in --force) FORCE=1 ;; *) DEST="$a" ;; esac; done
+DEST="" FORCE=0 NODE_ONLY=0
+for a in "$@"; do case "$a" in --force) FORCE=1 ;; --node-only) NODE_ONLY=1 ;; *) DEST="$a" ;; esac; done
 DEST="${DEST:-$ROOT/vendor/openvscode-server}"
+
+# Keeps only <folder>/node.
+only_node() { find "$1" -mindepth 1 -maxdepth 1 ! -name node -exec rm -rf {} +; }
+if [ "$NODE_ONLY" = 1 ] && [ -x "$DEST/node" ]; then   # (a release bundle brought the whole editor)
+  only_node "$DEST"; echo "Kept only the editor's Node; the editor is downloaded on the first start"; exit 0
+fi
 
 # In GitHub Actions, GITHUB_TOKEN avoids the API's low anonymous rate limit.
 fetch() {
@@ -79,6 +88,11 @@ else
   fetch "$url" | tar -xz -C "$STAGE" --strip-components=1
 fi
 [ -x "$STAGE/node" ] && [ -x "$STAGE/bin/openvscode-server" ] && [ -f "$STAGE/out/server-main.js" ] || { echo "$NAME $version has an unexpected layout; nothing was changed" >&2; exit 1; }
+if [ "$NODE_ONLY" = 1 ]; then
+  only_node "$STAGE"
+  rm -rf "$DEST"; mv "$STAGE" "$DEST"; trap - EXIT
+  echo "Installed Node from $NAME $version; the editor is downloaded on the first start"; exit 0
+fi
 echo "$version" > "$STAGE/.thumbcode-version"
 # Serve webviews from this server instead of Microsoft's CDN (uses the bundled node).
 # (A build for another CPU can't run here: then any local node does it.)

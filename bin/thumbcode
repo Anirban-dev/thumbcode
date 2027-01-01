@@ -30,7 +30,16 @@ die()  { echo "${R}✗${N} $*" >&2; exit 1; }
 find_node() {
   local n="$APP/vendor/openvscode-server/node"
   [ -x "$n" ] && { echo "$n"; return; }
-  die "Thumbcode editor missing in $APP. Run: thumbcode update-editor"
+  die "Thumbcode's Node is missing in $APP. Run: thumbcode update-editor"
+}
+
+# The editor: in the app's folder, or downloaded into the data folder when the
+# app's is read-only or has none (scripts/editor-store.js).
+EDITOR="$APP/vendor/openvscode-server"
+editor_in_app() { [ -x "$EDITOR/bin/openvscode-server" ] && [ -w "$EDITOR" ]; }
+editor_version() {
+  local v; v="$(cat "$EDITOR/.thumbcode-version" $(editor_in_app || echo "$DATA"/engine/v*/.thumbcode-version) 2>/dev/null | sort -V | tail -1 || true)"
+  echo "${v:-not downloaded yet}"
 }
 
 pid() { [ -f "$PID_FILE" ] && kill -0 "$(cat "$PID_FILE")" 2>/dev/null && cat "$PID_FILE"; }
@@ -56,7 +65,6 @@ cmd_start() {
   if (exec 3<>"/dev/tcp/127.0.0.1/$PORT") 2>/dev/null; then
     die "port $PORT is already in use (another Thumbcode started with 'npm start'?). Stop it first, or use another port: thumbcode config port 41740"
   fi
-  [ -x "$APP/vendor/openvscode-server/bin/openvscode-server" ] || die "Thumbcode editor missing. Run: thumbcode update-editor"
   local node; node="$(find_node)"
   echo "--- $(date -Is) start" >> "$LOG_FILE"
   # setsid: own session, so closing the terminal that started it doesn't stop it.
@@ -95,7 +103,7 @@ cmd_status() {
   else
     warn "not running  (start it: thumbcode start)"
   fi
-  echo "  ${D}app:  $APP ($(cat "$APP/vendor/openvscode-server/.thumbcode-version" 2>/dev/null || echo 'Thumbcode editor not installed'))${N}"
+  echo "  ${D}app:  $APP (editor: $(editor_version))${N}"
   echo "  ${D}data: $DATA${N}"
   echo "  ${D}log:  $LOG_FILE${N}"
 }
@@ -125,7 +133,11 @@ cmd_update() {
 }
 
 cmd_update_editor() {
-  bash "$APP/scripts/fetch-editor.sh" "$APP/vendor/openvscode-server" --force
+  if [ -x "$EDITOR/node" ] && ! editor_in_app; then
+    "$EDITOR/node" "$APP/server.js" --update-editor   # a running Thumbcode switches to it by itself
+    return
+  fi
+  bash "$APP/scripts/fetch-editor.sh" "$EDITOR" --force
   pid >/dev/null && { cmd_stop; cmd_start; } || true
 }
 
@@ -286,8 +298,8 @@ EOF
 
 cmd_doctor() {
   local ok=1 node
-  if node="$(find_node 2>/dev/null)" && [ -x "$APP/vendor/openvscode-server/bin/openvscode-server" ]; then
-    info "Thumbcode editor $(cat "$APP/vendor/openvscode-server/.thumbcode-version" 2>/dev/null), bundled Node $("$node" -v)"
+  if node="$(find_node 2>/dev/null)"; then
+    info "Thumbcode editor $(editor_version), bundled Node $("$node" -v)"
   else warn "Thumbcode editor missing → thumbcode update-editor"; ok=0; fi
   for d in "$APP" "$DATA"; do
     local t; t="$(findmnt -no TARGET -T "$d" 2>/dev/null || echo /)"
@@ -350,6 +362,6 @@ case "$c" in
   logs|log) cmd_logs "$@" ;; run) cmd_run "$@" ;; config) cmd_config "$@" ;; traefik) cmd_traefik "$@" ;;
   autostart) cmd_autostart ;; update) cmd_update ;; update-editor) cmd_update_editor ;;
   doctor) cmd_doctor ;; import) cmd_import "$@" ;; uninstall) cmd_uninstall "$@" ;; help|-h|--help) cmd_help ;;
-  version|-v|--version) echo "thumbcode $(cd "$APP" && grep -o '"version": *"[^"]*"' package.json | cut -d'"' -f4), Thumbcode editor $(cat "$APP/vendor/openvscode-server/.thumbcode-version" 2>/dev/null)" ;;
+  version|-v|--version) echo "thumbcode $(cd "$APP" && grep -o '"version": *"[^"]*"' package.json | cut -d'"' -f4), Thumbcode editor $(editor_version)" ;;
   *) cmd_help; exit 1 ;;
 esac

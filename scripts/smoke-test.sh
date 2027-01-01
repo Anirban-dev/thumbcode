@@ -81,5 +81,18 @@ if pgrep -f "$H/.local/lib/thumbcode" >/dev/null; then
   fail "Thumbcode still running after stop + uninstall"
 fi
 ok "uninstalled, nothing left running"
+
+echo "==> read-only install without an editor, as in a container image"
+run THUMBCODE_SOURCE="$BUNDLE" THUMBCODE_NO_START=1 THUMBCODE_NO_EDITOR=1 bash "$ROOT/install.sh" > "$T/install.log" 2>&1 || { cat "$T/install.log"; fail "install.sh, no editor"; }
+L="$H/.local/lib/thumbcode"
+[ "$(ls "$L/vendor/openvscode-server")" = node ] || fail "only node should be installed"
+chmod -R a-w "$L"
+pc start > "$T/start.log" 2>&1 || { chmod -R u+w "$L"; cat "$T/start.log"; fail "start without an editor"; }
+for _ in $(seq 1 120); do has "$(get /__thumbcode/health)" '"ok":true' && break; sleep 1; done
+chmod -R u+w "$L"
+has "$(get /__thumbcode/health)" '"ok":true' || fail "the editor did not come up from the data folder"
+ls -d "$H/.local/share/thumbcode/engine/v"* >/dev/null || fail "no editor in the data folder"
+ok "editor downloaded into the data folder and running"
+pc stop > /dev/null 2>&1 || stop_it
 rm -rf "$T"
 echo "PASS"

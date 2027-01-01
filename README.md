@@ -171,6 +171,7 @@ bin/thumbcode              the `thumbcode` command (start, stop, status, traefik
 server.js                  the app: proxy, editor supervisor, dev-server proxy
 public/                    mobile layer injected into Thumbcode (mobile.js, mobile.css), icon, manifest
 settings/phone-defaults.json  editor defaults for the phone layout
+scripts/editor-store.js    where the editor is, and which version runs
 scripts/fetch-editor.sh    downloads the editor (with its own Node) into vendor/
 scripts/patch-webview.js   serves webviews locally instead of from Microsoft's CDN
 scripts/patch-ports.js     drops stopped servers from the Ports view (applied while serving)

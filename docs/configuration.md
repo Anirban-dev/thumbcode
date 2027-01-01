@@ -28,8 +28,9 @@ Thumbcode needs no configuration. Everything below is optional and set through e
 | `THUMBCODE_VERSION` | latest release | For `install.sh`: install that release, `vX.Y.Z`. It must have a bundle on the Releases page. |
 | `THUMBCODE_SOURCE` | `release` (or the checkout `install.sh` is run from) | For `install.sh`: install from a local folder, a downloaded bundle, a git URL or a `.tar.gz` URL instead |
 | `THUMBCODE_PREFIX` | `~/.local` | For `install.sh`: where to install |
+| `THUMBCODE_NO_EDITOR` | `0` | For `install.sh`, in container images: `1` leaves the editor out. Thumbcode downloads it into its data folder on the first start ([why](#where-the-editor-is)). |
 | `THUMBCODE_NO_START` | `0` | For `install.sh`: `1` installs without starting (same as `--no-start`) |
-| `THUMBCODE_UPDATE_VIA` | – (set in the Docker image) | Text shown instead of the editor's and releases' Update buttons, for copies whose files can't be replaced. Push updates still work there. |
+| `THUMBCODE_UPDATE_VIA` | – (set in the Docker image) | Text shown instead of the Update button for Thumbcode releases, for copies whose files can't be replaced. Pushes and the editor still update from the UI there. |
 | `THUMBCODE_DEBUG` | – | `1` prints all Thumbcode editor output |
 | `THUMBCODE_PORT` | – | Overrides the port. Meant for tests; normally leave it unset. |
 | `THUMBCODE_DEV` | – | `1` is the same as `--dev` |
@@ -108,11 +109,11 @@ Edit that file to change the phone layout's defaults.
 
 ## Updating
 
-Thumbcode runs the open-source VS Code editor as built by **code-server**, downloaded from [its GitHub releases](https://github.com/coder/code-server/releases). code-server 4.151.0 contains VS Code 1.151.0: the last two numbers match. (On 32-bit ARM, which code-server has no build for, it stays on Gitpod's openvscode-server 1.109.5.) It isn't a library or a fork; it runs unmodified apart from two small patches: webviews are served locally (`scripts/patch-webview.js`), and stopped servers leave the Ports view (`scripts/patch-ports.js`, applied while serving, not on disk). It lives in `vendor/openvscode-server/` (installed: `~/.local/lib/thumbcode/vendor/openvscode-server/`), and its version is in `.thumbcode-version` there. Its releases follow VS Code's by days to a few weeks, so the newest editor version may not be available yet.
+Thumbcode runs the open-source VS Code editor as built by **code-server**, downloaded from [its GitHub releases](https://github.com/coder/code-server/releases). code-server 4.151.0 contains VS Code 1.151.0: the last two numbers match. (On 32-bit ARM, which code-server has no build for, it stays on Gitpod's openvscode-server 1.109.5.) It isn't a library or a fork; it runs unmodified apart from two small patches: webviews are served locally (`scripts/patch-webview.js`), and stopped servers leave the Ports view (`scripts/patch-ports.js`, applied while serving, not on disk). Its releases follow VS Code's by days to a few weeks, so the newest editor version may not be available yet.
 
 | What | Automatic? | How |
 |---|---|---|
-| **Thumbcode editor** (Docker: pull the new image; see [deployment](deployment.md#3-docker-container)) | Checked once a day. Updated **only when you choose**, or on every Thumbcode start if you turn automatic updates on. | UI: a banner when a new version is out; Mobile Settings → **Updates** (☰ → **Updates…**); Command Palette → **Thumbcode: Check for Updates…**. Terminal: `thumbcode update-editor`, or `npm run update-editor` in a checkout. |
+| **Thumbcode editor** (every kind of install, Docker included) | Checked once a day. Updated when you choose, on every Thumbcode start if you turn automatic updates on, or together with a Thumbcode update that needs a newer one. | UI: a banner when a new version is out; Mobile Settings → **Updates** (☰ → **Updates…**); Command Palette → **Thumbcode: Check for Updates…**. Terminal: `thumbcode update-editor`, or `npm run update-editor` in a checkout. |
 | **Thumbcode itself, from pushes** (every kind of install, Docker included; not a git checkout) | Checked every 30 minutes against the `main` branch. Installed only when you choose. | The banner, ☰ → **Updates…** → **Update Thumbcode**, or Command Palette → *Check for Updates…*. See [below](#updates-from-pushes). |
 | **Thumbcode itself, from releases** | Checked once a day against [the releases](https://github.com/Anirban-dev/thumbcode/releases) (a banner says when one is out). Updated only when you choose. | Mobile Settings → Updates → **Update Thumbcode to X.Y.Z**, Command Palette → *Check for Updates…*, or `thumbcode update`. It re-runs the installer the same way it was installed (normally: the newest release bundle, which also brings the editor version it was tested with) and keeps your data. In a checkout: `git pull`. Docker: `docker compose pull && docker compose up -d`. |
 | **Extensions** | Yes, the editor's own auto-update from Open VSX | The Extensions view |
@@ -126,12 +127,32 @@ Every push to `main` that changes the app is offered as an update; no release is
 - **Restart.** Thumbcode restarts in place (same process ID); terminals restart too. Then reload the page.
 - **Going back.** **Back to the installed version** in the same panel. If the UI doesn't open any more: start Thumbcode with `THUMBCODE_UPDATE_BRANCH=off`, or delete `<data folder>/app`.
 - **A newer install wins.** After a reinstall or a new image with other files, the pushed copy is dropped.
-- **Not included:** the bundled editor and, where the app's folder is read-only, the built-in extension (`thumbcode-extension/`). They come with a new release or image.
+- **The editor comes along.** Each version of Thumbcode names the editor it was tested with (`THUMBCODE_EDITOR_VERSION`). If yours is older, it is downloaded when Thumbcode restarts; the page shows "Downloading the editor…" meanwhile. A newer one is kept.
+
+### Where the editor is
+
+There is one copy, in one of two places:
+
+| Install | Place |
+|---|---|
+| `install.sh` in your home folder, or a checkout | `vendor/openvscode-server/` in the app's folder (`~/.local/lib/thumbcode/`) |
+| The app's folder is read-only for Thumbcode: the Docker image, or an install owned by root | `<data folder>/engine/v<version>/` |
+
+In the second case the editor is on the data volume, so it survives a new container. The image needs only Node to start with; the editor is downloaded on the first start (about 200 MB, 580 MB unpacked), which needs a connection to GitHub. After an update the previous version is deleted once the new one has started; if the new one doesn't start, Thumbcode goes back to the previous one.
+
+To build your own image this way, install with `THUMBCODE_NO_EDITOR=1`:
+
+```dockerfile
+RUN curl -fsSL https://raw.githubusercontent.com/Anirban-dev/thumbcode/main/install.sh \
+  | THUMBCODE_PREFIX=/opt/thumbcode THUMBCODE_NO_EDITOR=1 THUMBCODE_NO_START=1 bash
+```
+
+An image that does contain an editor works too: the newest of the two runs, and a download that isn't newer is deleted.
 
 ### Editor and release updates
 
 What an update does:
-- **Download.** It downloads into a staging folder, applies the webview patch, and swaps the folder in.
+- **Download.** It downloads into a staging folder, applies the webview patch, and moves it into [its place](#where-the-editor-is).
 - **Restart.** It restarts the Thumbcode editor, so terminals restart too. Open pages keep unsaved changes and show "Reload to use it".
 - **Other copies.** Another Thumbcode using the same folder (`npm start` and `npm run dev` in one checkout) notices the new version within 10 seconds and restarts too.
 - **Failures.** If GitHub can't be reached, the current version stays.

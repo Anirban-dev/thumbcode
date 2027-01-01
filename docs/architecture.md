@@ -179,15 +179,15 @@ What `server.js` does for code-server's build of the editor, besides the proxyin
 
 ## Updates
 
-The editor is in `vendor/openvscode-server`, downloaded by `scripts/fetch-editor.sh`, which stages, patches and swaps the folder.
+The editor is in `vendor/openvscode-server`, or in `<data>/engine/v<version>` when the app's folder is read-only or has no editor (Docker). `scripts/editor-store.js` decides and picks the version to run; `scripts/fetch-editor.sh` downloads one: it stages, patches and moves the folder. `prepareEditor()` runs before the editor starts and gets the version in `THUMBCODE_EDITOR_VERSION` if there is none or an older one. Once an editor in the data folder is ready, `prune()` deletes the others; one that fails to start three times is remembered in `state.json` (`badEditor`) and the previous one is used.
 
 `server.js` side:
 - **Daily check.** It asks GitHub for the latest code-server release (on 32-bit ARM: openvscode-server) and the latest Thumbcode release (`THUMBCODE_GITHUB`, default `Anirban-dev/thumbcode`; a 404 means none published yet), then caches both in `state.json`. `api/update` reports `appLatest` / `appAvailable` next to the editor fields (`current` / `latest`).
 - **`updateEditor()`.** It runs the fetch script, then restarts the editor.
 - **Version watch.** A 10-second check compares `.thumbcode-version` with the version the editor was started on, and restarts the editor when they differ. This catches updates from the CLI and from the other instance sharing the checkout.
-- **Auto-update.** It runs the fetch script in `main()` before `startEditor()`.
+- **Auto-update.** `prepareEditor()` also looks for the newest version.
 - **Thumbcode updates.** `updateApp()` starts `thumbcode update` detached, so it outlives the server it replaces. Its output goes to `<data>/update.log`. `thumbcode update` runs a temporary copy of `install.sh` with the saved source (normally `release`: the newest release bundle, which brings its own tested editor).
-- **Push updates** (`scripts/app-update.js`). `check()` compares the git blob hash of every app file (`APP_PATHS`) with the branch's tree on GitHub, so no commit needs to be recorded at install time. `install()` unpacks the commit into `<data>/app/<commit>`, starts it once on a spare port (`trial()`), and writes `current.json`. At start, the installed `server.js` (`BASE_DIR`) finds that file and loads the pushed `server.js` in the same process; the editor still comes from `BASE_DIR`. `current.json` holds a hash of the base's files, so a new image or reinstall wins. `restartSelf()` uses `process.execve`, which keeps the pid, so pid files, containers and systemd don't notice.
+- **Push updates** (`scripts/app-update.js`). `check()` compares the git blob hash of every app file (`APP_PATHS`) with the branch's tree on GitHub, so no commit needs to be recorded at install time. `install()` unpacks the commit into `<data>/app/<commit>`, starts it once on a spare port (`trial()`), and writes `current.json`. At start, the installed `server.js` (`BASE_DIR`) finds that file and loads the pushed `server.js` in the same process; the editor is the same one, or a newer one that the push asks for. `current.json` holds a hash of the base's files, so a new image or reinstall wins. `restartSelf()` uses `process.execve`, which keeps the pid, so pid files, containers and systemd don't notice.
 
 Endpoints:
 - `GET /__thumbcode/api/update` returns the status, the current job and its log.

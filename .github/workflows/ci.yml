@@ -111,7 +111,7 @@ jobs:
           mkdir -p ws && echo hi > ws/hello.txt
           docker run -d --name pc -p 127.0.0.1:41739:41739 -e PUID=$(id -u) -e PGID=$(id -g) \
             -v "$PWD/ws":/workspace thumbcode-test:${{ matrix.target }}
-          for i in $(seq 1 60); do curl -fsS http://127.0.0.1:41739/__thumbcode/health && break; sleep 2; done
+          for i in $(seq 1 120); do curl -fsS http://127.0.0.1:41739/__thumbcode/health && break; sleep 2; done   # (downloads the editor first)
           curl -fsS http://127.0.0.1:41739/__thumbcode/health
           curl -fsSL -H 'accept: text/html' http://127.0.0.1:41739/ | grep -q mobile.js
           docker exec pc sh -c 'id node; ls -ln /workspace'

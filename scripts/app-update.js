@@ -7,7 +7,7 @@
  * push is unpacked into <data>/app/<commit>/, started once on a spare port as a
  * test, and only then made current (<data>/app/current.json). When the base's
  * server.js starts it finds that file and runs the pushed copy instead, with
- * the base's bundled editor. A new image or a reinstall with other files wins
+ * the editor scripts/editor-store.js finds. A new image or a reinstall with other files wins
  * again: current.json remembers which base it was made for.
  */
 const fs = require('fs');
@@ -18,7 +18,8 @@ const { spawn } = require('child_process');
 
 // What a running Thumbcode uses. A push that only touches other files (docs,
 // CI, the Dockerfile) is not offered as an update.
-const APP_PATHS = ['server.js', 'package.json', 'public', 'settings', 'scripts', 'thumbcode-extension'];
+const BASE_PATHS = ['server.js', 'package.json', 'public', 'settings', 'scripts', 'thumbcode-extension'];
+const APP_PATHS = [...BASE_PATHS, 'THUMBCODE_EDITOR_VERSION'];
 const isAppFile = (f) => APP_PATHS.some((p) => f === p || f.startsWith(p + '/'));
 const SHA = /^[0-9a-f]{40}$/;
 
@@ -26,7 +27,7 @@ const SHA = /^[0-9a-f]{40}$/;
 // be compared with a commit without downloading it.
 const blobHash = (buf) => crypto.createHash('sha1').update(`blob ${buf.length}\0`).update(buf).digest('hex');
 
-function appFiles(dir) {
+function appFiles(dir, paths = APP_PATHS) {
   const out = new Map();
   const add = (rel) => {
     const file = path.join(dir, rel);
@@ -34,10 +35,12 @@ function appFiles(dir) {
     if (st.isDirectory()) for (const n of fs.readdirSync(file).sort()) add(`${rel}/${n}`);
     else out.set(rel, blobHash(fs.readFileSync(file)));
   };
-  APP_PATHS.forEach(add);
+  paths.forEach(add);
   return out;
 }
-const fingerprint = (dir) => blobHash(Buffer.from([...appFiles(dir)].join('\n')));
+// Identifies a copy. The installed copy and a pushed one compute it for the same
+// folder (current.json), each with its own code: never change what it covers.
+const fingerprint = (dir) => blobHash(Buffer.from([...appFiles(dir, BASE_PATHS)].join('\n')));
 
 const appDir = (dataDir) => path.join(dataDir, 'app');
 const currentFile = (dataDir) => path.join(appDir(dataDir), 'current.json');

@@ -2279,13 +2279,9 @@
     row.append(check);
     if (p.available) row.append(h('button', { class: 'pk-btn', onclick: () => startUpdate('push', box) }, 'Update Thumbcode'));
     if (p.current) row.append(h('button', { class: 'pk-btn pk-ghost', onclick: () => startUpdate('installed', box) }, 'Back to the installed version'));
-    if (u.updateVia) {
-      box.append(row, h('p', { class: 'pk-help' }, `${u.available ? 'To update the editor' : 'Editor updates come with'}${u.available ? ':' : ''} ${u.updateVia}`), logBox);
-      if (u.job && u.job.running) followUpdate(box, logBox);
-      return;
-    }
-    if (u.available) row.append(h('button', { class: 'pk-btn', onclick: () => startUpdate('editor', box) }, `Update to ${u.latest}`));
-    if (u.installed && !p.available) row.append(h('button', { class: u.appAvailable ? 'pk-btn' : 'pk-btn pk-ghost', onclick: () => startUpdate('thumbcode', box) }, u.appAvailable ? `Update Thumbcode to ${u.appLatest}` : 'Reinstall Thumbcode'));
+    if (u.available) row.append(h('button', { class: 'pk-btn', onclick: () => startUpdate('editor', box) }, `Update editor to ${u.latest}`));
+    if (u.releaseVia) { if (u.appAvailable) box.append(h('p', { class: 'pk-help' }, `Thumbcode ${u.appLatest} comes with ${u.releaseVia}.`)); }
+    else if (u.installed && !p.available) row.append(h('button', { class: u.appAvailable ? 'pk-btn' : 'pk-btn pk-ghost', onclick: () => startUpdate('thumbcode', box) }, u.appAvailable ? `Update Thumbcode to ${u.appLatest}` : 'Reinstall Thumbcode'));
     else if (!u.installed && u.appAvailable) box.append(h('p', { class: 'pk-help' }, 'This copy runs from a source folder: update it with git pull, then restart (or install a release with install.sh).'));
     const auto = h('input', { type: 'checkbox', checked: u.autoUpdate, disabled: u.autoUpdateFromEnv || !!u.pinned });
     auto.addEventListener('change', async () => { try { await api('api/update/auto', { on: auto.checked }); toast(auto.checked ? 'The editor updates itself when Thumbcode starts' : 'Automatic updates off'); } catch (e) { toast(e.message); } });
@@ -2352,7 +2348,7 @@
       // A push first (it can always be installed from here), then a Thumbcode
       // release (it brings its own tested editor), then the editor.
       const push = u.push && u.push.available;
-      const pc = push || u.appAvailable;
+      const pc = push || (u.appAvailable && !(u.releaseVia && u.available));
       const key = push ? 'push-' + u.push.commit : pc ? 'thumbcode-' + u.appLatest : u.latest;
       if (!(pc || u.available) || (u.job && u.job.running) || localStorage.getItem('pk-update-seen') === key || document.getElementById('pk-banner')) return;
       const b = h('div', { id: 'pk-banner', class: 'tc-ui' },
